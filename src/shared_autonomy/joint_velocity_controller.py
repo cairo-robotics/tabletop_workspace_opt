@@ -2,11 +2,31 @@
 
 import time
 import threading
+import json
+import math
 import rospy
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 import intera_interface
 from intera_interface import CHECK_VERSION
+
+
+FALLBACK_JOINT_LIMITS = {
+    "right_j0": (-3.0503, 3.0503),
+    "right_j1": (-3.8095, 2.2736),
+    "right_j2": (-3.0426, 3.0426),
+    "right_j3": (-3.0439, 3.0439),
+    "right_j4": (-2.9761, 2.9761),
+    "right_j5": (-2.9761, 2.9761),
+    "right_j6": (-4.7124, 4.7124),
+}
+
+AUTONOMOUS_STATES = {
+    "exec_pregrasp",
+    "exec_grasp",
+    "retreat_before_pregrasp",
+    "visual_align",
+}
 
 def _name_map(msg):
     if msg.name and len(msg.name) == len(msg.position):
@@ -29,6 +49,28 @@ class JointVelController(object):
         self.log_v_cmd   = bool(rospy.get_param("~log_v_cmd", True))
         self.log_v_cmd_period_sec = float(rospy.get_param("~log_v_cmd_period_sec", 0.2))
         self.pause_topic = str(rospy.get_param("~pause_topic", "/shared_autonomy/home_motion_active")).strip()
+        self.execution_state_topic = str(
+            rospy.get_param("~execution_state_topic", "/intent_inference/execution_state")
+        ).strip()
+        self.study_event_topic = str(
+            rospy.get_param("~study_event_topic", "/user_study/events")
+        ).strip()
+        self.relaxed_ik_reset_topic = str(
+            rospy.get_param("~relaxed_ik_reset_topic", "/relaxed_ik/reset")
+        ).strip()
+        self.max_target_step_rad = float(rospy.get_param("~max_target_step_rad", 0.45))
+        self.max_target_l2_rad = float(rospy.get_param("~max_target_l2_rad", 0.80))
+        self.joint_limit_margin_rad = float(rospy.get_param("~joint_limit_margin_rad", 0.10))
+        self.max_autonomous_joint_excursion_rad = float(
+            rospy.get_param("~max_autonomous_joint_excursion_rad", 1.40)
+        )
+        self.max_autonomous_joint_excursion_l2_rad = float(
+            rospy.get_param("~max_autonomous_joint_excursion_l2_rad", 2.40)
+        )
+        self.max_accel_rad_s2 = float(rospy.get_param("~max_accel_rad_s2", 1.5))
+        self.safety_event_cooldown_sec = float(
+            rospy.get_param("~safety_event_cooldown_sec", 1.0)
+        )
 
         # -------- Enable & interfaces --------
         rospy.loginfo("Initializing Sawyer…")
@@ -39,6 +81,7 @@ class JointVelController(object):
         self.limb = intera_interface.Limb(self.arm)
         self.joint_names = self.limb.joint_names()
         rospy.loginfo("Controlling joints: %s", self.joint_names)
+        self.joint_limits = self._load_joint_limits()
 
         # -------- Controller state --------
         self.lock = threading.Lock()
@@ -48,37 +91,173 @@ class JointVelController(object):
         self.prev_err = {j: 0.0 for j in self.joint_names}
         self.prev_t = None
         self.settle_start = None            # time when all joints first within tol
+        self.prev_v_cmd = {j: 0.0 for j in self.joint_names}
+        self.execution_state = ""
+        self.autonomy_reference = None
+        self.safety_latched = False
+        self.last_safety_event_time = 0.0
 
         # -------- Subscriber & loop --------
         self.sub = rospy.Subscriber(self.ik_topic, JointState, self._target_cb, queue_size=1)
         self.pause_sub = rospy.Subscriber(self.pause_topic, Bool, self._pause_cb, queue_size=1)
+        self.execution_state_sub = rospy.Subscriber(
+            self.execution_state_topic, String, self._execution_state_cb, queue_size=1
+        )
+        self.safety_status_pub = rospy.Publisher("~safety_status", String, queue_size=10)
+        self.study_event_pub = rospy.Publisher(self.study_event_topic, String, queue_size=20)
+        self.relaxed_ik_reset_pub = rospy.Publisher(
+            self.relaxed_ik_reset_topic, JointState, queue_size=1
+        )
         self.dt_nom = 1.0 / self.rate_hz
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         rospy.loginfo("Single-target PD velocity controller running at %.1f Hz", self.rate_hz)
 
+    def _load_joint_limits(self):
+        limits = dict(FALLBACK_JOINT_LIMITS)
+        try:
+            interface = intera_interface.JointLimits()
+            lower = interface.joint_position_lower_limits()
+            upper = interface.joint_position_upper_limits()
+            for joint in self.joint_names:
+                if joint in lower and joint in upper:
+                    limits[joint] = (float(lower[joint]), float(upper[joint]))
+        except Exception as exc:
+            rospy.logwarn(
+                "[joint_velocity_controller] using fallback joint limits: %s", exc
+            )
+        return limits
+
+    def _execution_state_cb(self, msg):
+        state = str(msg.data).strip().lower()
+        entering_autonomy = (
+            state in AUTONOMOUS_STATES and self.execution_state not in AUTONOMOUS_STATES
+        )
+        self.execution_state = state
+        if entering_autonomy:
+            self.autonomy_reference = self.limb.joint_angles()
+        elif state not in AUTONOMOUS_STATES:
+            self.autonomy_reference = None
+            self.safety_latched = False
+
+    def _nearest_safe_equivalent(self, joint, raw_target, current):
+        lower, upper = self.joint_limits[joint]
+        lower += self.joint_limit_margin_rad
+        upper -= self.joint_limit_margin_rad
+        candidates = [
+            raw_target + 2.0 * math.pi * turns
+            for turns in range(-2, 3)
+            if lower <= raw_target + 2.0 * math.pi * turns <= upper
+        ]
+        if not candidates:
+            return None
+        return min(candidates, key=lambda value: abs(value - current))
+
+    def _validate_target(self, proposed, current):
+        normalized = {}
+        deltas = []
+        autonomy_deltas = []
+        for joint in self.joint_names:
+            value = self._nearest_safe_equivalent(
+                joint, float(proposed[joint]), float(current[joint])
+            )
+            if value is None:
+                return None, "joint_limit", {"joint": joint, "target": proposed[joint]}
+            delta = value - float(current[joint])
+            normalized[joint] = value
+            deltas.append(delta)
+            if self.autonomy_reference is not None:
+                autonomy_deltas.append(value - float(self.autonomy_reference[joint]))
+
+        max_delta = max(abs(value) for value in deltas)
+        l2_delta = math.sqrt(sum(value * value for value in deltas))
+        if max_delta > self.max_target_step_rad:
+            return None, "target_step", {"max_delta_rad": max_delta, "l2_delta_rad": l2_delta}
+        if l2_delta > self.max_target_l2_rad:
+            return None, "target_l2", {"max_delta_rad": max_delta, "l2_delta_rad": l2_delta}
+        if autonomy_deltas:
+            max_excursion = max(abs(value) for value in autonomy_deltas)
+            l2_excursion = math.sqrt(sum(value * value for value in autonomy_deltas))
+            if max_excursion > self.max_autonomous_joint_excursion_rad:
+                return None, "autonomy_excursion", {
+                    "max_excursion_rad": max_excursion,
+                    "l2_excursion_rad": l2_excursion,
+                }
+            if l2_excursion > self.max_autonomous_joint_excursion_l2_rad:
+                return None, "autonomy_excursion_l2", {
+                    "max_excursion_rad": max_excursion,
+                    "l2_excursion_rad": l2_excursion,
+                }
+        return normalized, "", {"max_delta_rad": max_delta, "l2_delta_rad": l2_delta}
+
+    def _reject_target(self, reason, details):
+        with self.lock:
+            self.active = False
+            self.safety_latched = True
+            self.prev_t = None
+            self.settle_start = None
+            self.prev_v_cmd = {j: 0.0 for j in self.joint_names}
+        self._send_zero_vel()
+        current = self.limb.joint_angles()
+        reset_msg = JointState()
+        reset_msg.header.stamp = rospy.Time.now()
+        reset_msg.name = list(self.joint_names)
+        reset_msg.position = [float(current[joint]) for joint in self.joint_names]
+        self.relaxed_ik_reset_pub.publish(reset_msg)
+        now = time.time()
+        payload = {
+            "event": "ik_safety_reject",
+            "node": rospy.get_name(),
+            "stamp": rospy.Time.now().to_sec(),
+            "reason": str(reason),
+            "execution_state": self.execution_state,
+        }
+        payload.update(details)
+        encoded = json.dumps(payload, sort_keys=True)
+        self.safety_status_pub.publish(String(data=encoded))
+        rospy.logerr_throttle(
+            max(0.1, self.safety_event_cooldown_sec),
+            "[joint_velocity_controller] rejected unsafe IK target: %s",
+            encoded,
+        )
+        if now - self.last_safety_event_time >= self.safety_event_cooldown_sec:
+            self.study_event_pub.publish(String(data=encoded))
+            self.last_safety_event_time = now
+
     def _target_cb(self, msg: JointState):
         """New target: reset PD memory so derivative starts at 0 (no kick)."""
         if self.paused:
             return
+        if self.safety_latched:
+            self._send_zero_vel()
+            return
         name_map = _name_map(msg)
+        proposed = {}
+        if name_map:
+            missing = [j for j in self.joint_names if j not in name_map]
+            if missing:
+                self._reject_target("missing_joints", {"missing_joints": missing})
+                return
+            proposed = {j: float(name_map[j]) for j in self.joint_names}
+        else:
+            if not msg.position or len(msg.position) < len(self.joint_names):
+                self._reject_target("insufficient_positions", {})
+                return
+            proposed = {
+                joint: float(value)
+                for joint, value in zip(
+                    self.joint_names, msg.position[:len(self.joint_names)]
+                )
+            }
+        q_now = self.limb.joint_angles()
+        safe_target, reason, details = self._validate_target(proposed, q_now)
+        if safe_target is None:
+            self._reject_target(reason, details)
+            return
         with self.lock:
-            if name_map:
-                missing = [j for j in self.joint_names if j not in name_map]
-                if missing:
-                    rospy.logwarn_throttle(2.0, "Incoming target missing joints: %s", missing)
-                for j in self.joint_names:
-                    if j in name_map:
-                        self.target[j] = float(name_map[j])
-            else:
-                if not msg.position or len(msg.position) < len(self.joint_names):
-                    rospy.logwarn("Target without names and insufficient positions; ignoring.")
-                    return
-                for j, qstar in zip(self.joint_names, msg.position[:len(self.joint_names)]):
-                    self.target[j] = float(qstar)
+            self.target.update(safe_target)
 
             # Reset PD state w.r.t current q so initial derivative = 0
-            q_now = self.limb.joint_angles()
             for j in self.joint_names:
                 self.prev_err[j] = self.target[j] - q_now[j]
             self.prev_t = time.time()
@@ -146,8 +325,14 @@ class JointVelController(object):
                     v = self.max_abs_vel
                 elif v < -self.max_abs_vel:
                     v = -self.max_abs_vel
+                max_dv = self.max_accel_rad_s2 * dt
+                v = max(
+                    self.prev_v_cmd[j] - max_dv,
+                    min(self.prev_v_cmd[j] + max_dv, v),
+                )
                 v_cmd[j] = v
                 self.prev_err[j] = err[j]
+                self.prev_v_cmd[j] = v
 
             if self.log_v_cmd:
                 rospy.loginfo_throttle(
@@ -171,6 +356,7 @@ class JointVelController(object):
 
     def _send_zero_vel(self):
         zeros = {j: 0.0 for j in self.joint_names}
+        self.prev_v_cmd = dict(zeros)
         if not self.dry_run:
             self.limb.set_joint_velocities(zeros)
 

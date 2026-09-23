@@ -84,6 +84,12 @@ class AprilTagFilteredExecutor:
         self.study_event_topic = str(
             rospy.get_param("~study_event_topic", "/user_study/events")
         ).strip()
+        self.ik_safety_status_topic = str(
+            rospy.get_param(
+                "~ik_safety_status_topic",
+                "/joint_velocity_controller/safety_status",
+            )
+        ).strip()
         self.task_phase_topic = str(rospy.get_param("~task_phase_topic", "/task_context/phase")).strip()
         self.allowed_ids_topic = str(rospy.get_param("~allowed_ids_topic", "/task_context/allowed_tag_ids")).strip()
         self.grasp_complete_label = str(rospy.get_param("~grasp_complete_label", "apriltag_id_0")).strip()
@@ -254,6 +260,12 @@ class AprilTagFilteredExecutor:
         rospy.Subscriber(self.task_phase_topic, String, self._task_phase_cb, queue_size=1)
         rospy.Subscriber(self.allowed_ids_topic, Int32MultiArray, self._allowed_ids_cb, queue_size=1)
         rospy.Subscriber(self.pause_topic, Bool, self._pause_cb, queue_size=1)
+        rospy.Subscriber(
+            self.ik_safety_status_topic,
+            String,
+            self._ik_safety_status_cb,
+            queue_size=1,
+        )
         rospy.Subscriber(self.visual_refine_offset_topic, Vector3Stamped, self._visual_refine_cb, queue_size=1)
         rospy.Timer(rospy.Duration(0.05), self._tick)
         rospy.Timer(rospy.Duration(0.5), self._guard)
@@ -465,6 +477,25 @@ class AprilTagFilteredExecutor:
             self.last_cmd_time = None
             self._set_state("WAIT_PREGRASP_CONFIRM")
             self._publish_status("paused_for_home_motion")
+
+    def _ik_safety_status_cb(self, msg):
+        try:
+            payload = json.loads(str(msg.data))
+        except Exception:
+            payload = {"reason": "unsafe_ik_target"}
+        if str(payload.get("event") or "") != "ik_safety_reject":
+            return
+        reason = str(payload.get("reason") or "unsafe_ik_target")
+        self.exec_pregrasp = None
+        self.exec_grasp = None
+        self.locked_grasp_label = ""
+        self.locked_grasp_pose = None
+        self.pending_retarget_label = ""
+        self.retarget_retreat_pose = None
+        self.last_cmd_time = None
+        self._set_state("WAIT_PREGRASP_CONFIRM")
+        self._publish_current_pose_hold_goal(rospy.Time.now())
+        self._publish_status("ik_safety_reject_{}_autonomy_aborted".format(reason))
 
     def _visual_refine_allowed_for_active_target(self):
         if not self.auto_visual_grasp_refine:

@@ -358,6 +358,7 @@ class UserStudyTrialLogger:
             "cancel_count": 0,
             "timeout_count": 0,
             "auto_stalled_count": 0,
+            "ik_safety_reject_count": 0,
             "intent_locked_count": 0,
             "top_goal_switch_count": 0,
             "distinct_top_goals": [],
@@ -618,6 +619,15 @@ class UserStudyTrialLogger:
                     self.current_trial["time_to_commit_sec"] = max(
                         0.0, now_sec - self.current_trial["start_time_sec"]
                     )
+                return
+
+            if event_name == "ik_safety_reject":
+                self.current_trial["ik_safety_reject_count"] += 1
+                reason = str(event.get("reason") or "unsafe_ik_target")
+                self._finalize_trial_locked(
+                    success=False,
+                    failure_reason="ik_safety_reject:{}".format(reason),
+                )
                 return
 
             if event_name == "pour_start":

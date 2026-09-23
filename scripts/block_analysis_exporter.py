@@ -32,6 +32,9 @@ DEFAULT_COLUMNS = [
     "success_rate_all",
     "success_rate_pickup",
     "success_rate_destination",
+    "ik_safety_reject_trial_count",
+    "ik_safety_reject_trial_rate",
+    "mean_ik_safety_reject_count",
     "destination_correct_inference_rate",
     "mean_duration_sec",
     "mean_duration_pickup_sec",
@@ -562,6 +565,9 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
     pickup_avg_teleop_entropy = [_float_or_none(trial.get("avg_teleop_entropy")) for trial in pickup_trials]
     destination_avg_teleop_entropy = [_float_or_none(trial.get("avg_teleop_entropy")) for trial in destination_trials]
     confirmations = [_float_or_none(trial.get("confirmation_count")) for trial in trials]
+    ik_safety_reject_counts = [
+        _float_or_none(trial.get("ik_safety_reject_count")) for trial in trials
+    ]
     switches = [_float_or_none(trial.get("top_goal_switch_count")) for trial in trials]
     distribution_snapshot_counts = [_float_or_none(trial.get("distribution_snapshot_count")) for trial in trials]
     casper_prediction_counts = [_float_or_none(trial.get("casper_prediction_count")) for trial in trials]
@@ -665,6 +671,14 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
         "success_rate_destination": _safe_rate(
             sum(1 for trial in destination_trials if bool(trial.get("success"))), len(destination_trials)
         ),
+        "ik_safety_reject_trial_count": sum(
+            1 for value in ik_safety_reject_counts if value is not None and value > 0
+        ),
+        "ik_safety_reject_trial_rate": _safe_rate(
+            sum(1 for value in ik_safety_reject_counts if value is not None and value > 0),
+            len(trials),
+        ),
+        "mean_ik_safety_reject_count": _safe_mean(present(ik_safety_reject_counts)),
         "destination_correct_inference_rate": _safe_rate(
             sum(1 for trial in destination_trials if bool(trial.get("correct_inference"))),
             len(destination_trials),

@@ -118,6 +118,12 @@
   <arg name="casper_decision_dashboard_host" default="0.0.0.0"/>
   <arg name="casper_decision_dashboard_port" default="8770"/>
   <arg name="joint_max_abs_vel" default="0.6"/>
+  <arg name="joint_max_target_step_rad" default="0.45"/>
+  <arg name="joint_max_target_l2_rad" default="0.80"/>
+  <arg name="joint_limit_margin_rad" default="0.10"/>
+  <arg name="joint_max_autonomous_excursion_rad" default="1.40"/>
+  <arg name="joint_max_autonomous_excursion_l2_rad" default="2.40"/>
+  <arg name="joint_max_accel_rad_s2" default="1.50"/>
   <arg name="user_study_dashboard_host" default="0.0.0.0"/>
   <arg name="user_study_dashboard_port" default="8766"/>
   <arg name="probability_display_smoothing_alpha" default="0.25"/>
@@ -628,6 +634,12 @@
     <arg name="probability_display_smoothing_alpha" value="$(arg probability_display_smoothing_alpha)"/>
     <arg name="setting_file_path" value="$(arg setting_file_path)"/>
     <arg name="joint_max_abs_vel" value="$(arg joint_max_abs_vel)"/>
+    <arg name="joint_max_target_step_rad" value="$(arg joint_max_target_step_rad)"/>
+    <arg name="joint_max_target_l2_rad" value="$(arg joint_max_target_l2_rad)"/>
+    <arg name="joint_limit_margin_rad" value="$(arg joint_limit_margin_rad)"/>
+    <arg name="joint_max_autonomous_excursion_rad" value="$(arg joint_max_autonomous_excursion_rad)"/>
+    <arg name="joint_max_autonomous_excursion_l2_rad" value="$(arg joint_max_autonomous_excursion_l2_rad)"/>
+    <arg name="joint_max_accel_rad_s2" value="$(arg joint_max_accel_rad_s2)"/>
     <arg name="selected_grasp_label_topic" value="$(arg selected_grasp_label_topic)"/>
     <arg name="target_pose_token_topic" value="$(arg target_pose_token_topic)"/>
     <arg name="tag_ids" value="$(arg active_intent_candidate_ids)"/>

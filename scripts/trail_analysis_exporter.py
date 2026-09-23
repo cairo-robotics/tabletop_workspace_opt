@@ -48,6 +48,7 @@ DEFAULT_COLUMNS = [
     "cancel_count",
     "timeout_count",
     "auto_stalled_count",
+    "ik_safety_reject_count",
     "intent_locked_count",
     "top_goal_switch_count",
     "distribution_snapshot_count",

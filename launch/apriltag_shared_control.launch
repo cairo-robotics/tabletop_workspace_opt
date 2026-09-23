@@ -11,6 +11,12 @@
   <arg name="probability_display_smoothing_alpha" default="0.25"/>
   <arg name="setting_file_path" default="$(find relaxed_ik_ros1)/relaxed_ik_core/configs/settings.yaml"/>
   <arg name="joint_max_abs_vel" default="0.5"/>
+  <arg name="joint_max_target_step_rad" default="0.45"/>
+  <arg name="joint_max_target_l2_rad" default="0.80"/>
+  <arg name="joint_limit_margin_rad" default="0.10"/>
+  <arg name="joint_max_autonomous_excursion_rad" default="1.40"/>
+  <arg name="joint_max_autonomous_excursion_l2_rad" default="2.40"/>
+  <arg name="joint_max_accel_rad_s2" default="1.50"/>
   <arg name="selected_grasp_label_topic" default="/shared_autonomy/selected_grasp_label" />
   <arg name="target_pose_token_topic" default="/shared_autonomy/selected_target_pose_token" />
   <arg name="tag_ids" default="[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]"/>
@@ -184,6 +190,13 @@
         name="joint_velocity_controller"
         output="screen">
     <param name="max_abs_vel" value="$(arg joint_max_abs_vel)"/>
+    <param name="max_target_step_rad" value="$(arg joint_max_target_step_rad)"/>
+    <param name="max_target_l2_rad" value="$(arg joint_max_target_l2_rad)"/>
+    <param name="joint_limit_margin_rad" value="$(arg joint_limit_margin_rad)"/>
+    <param name="max_autonomous_joint_excursion_rad" value="$(arg joint_max_autonomous_excursion_rad)"/>
+    <param name="max_autonomous_joint_excursion_l2_rad" value="$(arg joint_max_autonomous_excursion_l2_rad)"/>
+    <param name="max_accel_rad_s2" value="$(arg joint_max_accel_rad_s2)"/>
+    <param name="execution_state_topic" value="$(arg execution_state_topic)"/>
     <param name="log_v_cmd" value="false"/>
   </node>
 
