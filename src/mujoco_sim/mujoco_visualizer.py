@@ -423,7 +423,21 @@ class MuJoCoVisualizer():
 
 
 if __name__ == "__main__":
+    import argparse
     import os
-    scene_path = os.path.join(os.path.dirname(__file__), '..', 'mujoco_models/sawyer/computer_desk.xml')
+
+    parser = argparse.ArgumentParser(description="Open a MuJoCo scene window.")
+    parser.add_argument(
+        "scene_xml",
+        nargs="?",
+        default=os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "assets",
+            "simple_scene.xml",
+        ),
+    )
+    args = parser.parse_args()
+    scene_path = os.path.abspath(os.path.expanduser(args.scene_xml))
     visualizer = MuJoCoVisualizer(scene_path)
     visualizer.simulate()

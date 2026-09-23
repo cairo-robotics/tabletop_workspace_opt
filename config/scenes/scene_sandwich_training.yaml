@@ -11,6 +11,7 @@ scene:
     min_edge_clearance_m: 0.025
   landmarks:
     - name: plate
+      candidate_id: "9"
       shape: cylinder
       size: [0.09, 0.008]
       xy: [0.40, -0.30]

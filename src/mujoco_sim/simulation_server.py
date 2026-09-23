@@ -30,6 +30,20 @@ import time
 import yaml
 
 
+def _primitive_half_extents(item):
+    if "half_extents" in item:
+        return [float(value) for value in item["half_extents"]]
+    shape = str(item.get("shape") or "").strip().lower()
+    size = [float(value) for value in item.get("size") or []]
+    if shape == "sphere" and len(size) == 1:
+        return [size[0], size[0], size[0]]
+    if shape == "cylinder" and len(size) == 2:
+        return [size[0], size[0], size[1]]
+    if shape in ("box", "ellipsoid") and len(size) == 3:
+        return size
+    raise ValueError("unsupported or incomplete primitive: {}".format(item))
+
+
 
 class SimulationServer():
     """ ROS Node that manages simulation. It has a service that accepts joint commands and sends them to the 
@@ -82,13 +96,23 @@ class SimulationServer():
             self.object_names = []
             self.object_sizes = {}
             self.object_short_names = {}
-            for obj in scene_cfg['objects']:
-                mname = obj['mujoco_name']
+            self.object_detection_ids = {}
+            scene_items = list(scene_cfg.get('objects') or []) + list(
+                scene_cfg.get('landmarks') or []
+            )
+            for index, obj in enumerate(scene_items):
+                mname = str(obj.get('mujoco_name') or obj.get('name') or '').strip()
+                if not mname:
+                    raise ValueError("scene object is missing name/mujoco_name")
                 self.object_names.append(mname)
-                self.object_sizes[mname] = obj['half_extents']
-                self.object_short_names[mname] = obj['short_name']
+                self.object_sizes[mname] = _primitive_half_extents(obj)
+                self.object_short_names[mname] = str(
+                    obj.get('short_name') or obj.get('name') or mname
+                )
+                detection_id = obj.get('det_id', obj.get('candidate_id', index))
+                self.object_detection_ids[mname] = int(detection_id)
             table_cfg = scene_cfg['table']
-            self.table_pos_world = table_cfg['pos_world']
+            self.table_pos_world = table_cfg.get('pos_world', table_cfg.get('center'))
             self.table_half_extents = table_cfg['half_extents']
             rospy.loginfo("Loaded scene config from %s (%d objects)",
                           scene_config_path, len(self.object_names))
@@ -112,6 +136,9 @@ class SimulationServer():
                 "milk_carton_0_8ce748cf2f4a410181650550275650b1":    [0.04, 0.04, 0.11],
             }
             self.object_short_names = {}
+            self.object_detection_ids = {
+                name: index for index, name in enumerate(self.object_names)
+            }
             self.table_pos_world = [0.6, 0.0, 0.915]
             self.table_half_extents = [0.4, 0.7, 0.027]
 
@@ -154,7 +181,7 @@ class SimulationServer():
                 det = Detection2D()
                 det.header = det_msg.header
                 hyp = ObjectHypothesisWithPose()
-                hyp.id = i
+                hyp.id = self.object_detection_ids.get(obj_name, i)
                 hyp.score = 1.0
                 hyp.pose.pose.position.x = pos[0]
                 hyp.pose.pose.position.y = pos[1]
