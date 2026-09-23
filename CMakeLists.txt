@@ -169,6 +169,7 @@ include_directories(
 catkin_install_python(PROGRAMS
   scripts/apriltag_grasp_demo.py
   scripts/calibrate_pomdp_user_model.py
+  scripts/collect_learned_q_transitions.py
   scripts/evaluate_pomdp_layout.py
   scripts/plot_qmdp_run_effectiveness.py
   scripts/pca_brick_grasp_node.py
@@ -176,6 +177,8 @@ catkin_install_python(PROGRAMS
   scripts/sam_lego_grasp_node.py
   scripts/sam_manual_labeler_node.py
   scripts/sam_sandwich_grasp_node.py
+  scripts/smoke_test_learned_q_env.py
+  scripts/train_goal_conditioned_q.py
   src/shared_autonomy/apriltag_candidate_manager.py
   src/shared_autonomy/apriltag_grasp_registry.py
   src/shared_autonomy/apriltag_intent_inference.py

@@ -8,6 +8,10 @@
 *.zip
 *.tar
 *.pt
+!requirements-learned-q.txt
+
+# Local Python environments
+.venv*/
 
 # Data artifacts
 *.bag
