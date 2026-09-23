@@ -171,6 +171,7 @@ catkin_install_python(PROGRAMS
   scripts/calibrate_pomdp_user_model.py
   scripts/collect_learned_q_transitions.py
   scripts/evaluate_pomdp_layout.py
+  scripts/generate_mujoco_scene.py
   scripts/plot_qmdp_run_effectiveness.py
   scripts/pca_brick_grasp_node.py
   scripts/pomdp_online_node.py

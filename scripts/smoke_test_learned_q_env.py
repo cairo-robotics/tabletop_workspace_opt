@@ -19,12 +19,47 @@ def main():
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--goal-index", type=int, default=0)
     parser.add_argument("--fixed-layout", action="store_true")
+    parser.add_argument("--scene-config")
+    parser.add_argument("--scene-xml")
+    parser.add_argument("--objects", default="block1,block2,block3")
+    parser.add_argument(
+        "--workspace-bounds",
+        nargs=4,
+        type=float,
+        metavar=("X_MIN", "X_MAX", "Y_MIN", "Y_MAX"),
+        default=(0.52, 0.80, -0.22, 0.22),
+    )
     args = parser.parse_args()
 
     sys.path.insert(0, str(_package_root() / "src"))
     from learned_q import SawyerGoalQEnv
 
-    env = SawyerGoalQEnv(randomize_layout=not args.fixed_layout, seed=args.seed)
+    object_names = tuple(
+        value.strip() for value in args.objects.split(",") if value.strip()
+    )
+    bounds = (
+        (args.workspace_bounds[0], args.workspace_bounds[1]),
+        (args.workspace_bounds[2], args.workspace_bounds[3]),
+    )
+    scene_xml = args.scene_xml
+    min_separation = 0.025
+    if args.scene_config:
+        sys.path.insert(0, str(_package_root() / "scripts"))
+        from generate_mujoco_scene import generate, load_scene_config
+
+        specification = load_scene_config(args.scene_config)
+        scene_xml, _ = generate(args.scene_config)
+        object_names = specification["object_names"]
+        bounds = specification["workspace_bounds"]
+        min_separation = specification["min_object_separation_m"]
+    env = SawyerGoalQEnv(
+        scene_xml=scene_xml,
+        object_names=object_names,
+        randomize_layout=not args.fixed_layout,
+        workspace_bounds=bounds,
+        min_object_separation_m=min_separation,
+        seed=args.seed,
+    )
     observation, reset_info = env.reset(
         seed=args.seed, options={"goal_index": args.goal_index}
     )

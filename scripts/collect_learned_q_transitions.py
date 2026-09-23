@@ -25,6 +25,16 @@ def main():
     parser.add_argument("--teacher-probability", type=float, default=0.65)
     parser.add_argument("--zero-action-probability", type=float, default=0.05)
     parser.add_argument("--teacher-noise-std", type=float, default=0.20)
+    parser.add_argument("--scene-config")
+    parser.add_argument("--scene-xml")
+    parser.add_argument("--objects", default="block1,block2,block3")
+    parser.add_argument(
+        "--workspace-bounds",
+        nargs=4,
+        type=float,
+        metavar=("X_MIN", "X_MAX", "Y_MIN", "Y_MAX"),
+        default=(0.52, 0.80, -0.22, 0.22),
+    )
     parser.add_argument(
         "--output", default="results/learned_q/sawyer_transitions.npz"
     )
@@ -37,7 +47,31 @@ def main():
     from learned_q.model import flatten_observation, state_schema
 
     rng = np.random.default_rng(args.seed)
-    env = SawyerGoalQEnv(seed=args.seed)
+    object_names = tuple(
+        value.strip() for value in args.objects.split(",") if value.strip()
+    )
+    bounds = (
+        (args.workspace_bounds[0], args.workspace_bounds[1]),
+        (args.workspace_bounds[2], args.workspace_bounds[3]),
+    )
+    scene_xml = args.scene_xml
+    min_separation = 0.025
+    if args.scene_config:
+        sys.path.insert(0, str(_package_root() / "scripts"))
+        from generate_mujoco_scene import generate, load_scene_config
+
+        specification = load_scene_config(args.scene_config)
+        scene_xml, _ = generate(args.scene_config)
+        object_names = specification["object_names"]
+        bounds = specification["workspace_bounds"]
+        min_separation = specification["min_object_separation_m"]
+    env = SawyerGoalQEnv(
+        scene_xml=scene_xml,
+        object_names=object_names,
+        workspace_bounds=bounds,
+        min_object_separation_m=min_separation,
+        seed=args.seed,
+    )
     states = []
     actions = []
     costs = []
@@ -97,6 +131,9 @@ def main():
         "teacher_noise_std": args.teacher_noise_std,
         "max_action_m": env.max_action_m,
         "max_objects": env.max_objects,
+        "scene_xml": str(env.scene_xml),
+        "object_names": list(env.object_names),
+        "workspace_bounds": env.workspace_bounds.tolist(),
         "state_schema": state_schema(env.max_objects),
         "policy_modes": {"0": "zero", "1": "noisy_goal_teacher", "2": "random"},
     }

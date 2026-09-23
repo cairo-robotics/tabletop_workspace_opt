@@ -9,7 +9,7 @@ model passes held-out simulation and physical safety evaluation.
 
 The headless Gymnasium environment uses:
 
-- the Sawyer MuJoCo model from `src/assets/simple_scene.xml`;
+- the Sawyer MuJoCo model plus a YAML-generated tabletop scene;
 - RelaxedIK Cartesian-to-joint conversion;
 - MuJoCo position servos, contacts, and joint limits;
 - randomized object layouts and randomized goal selection.
@@ -18,6 +18,21 @@ The action is a Cartesian end-effector displacement in metres. Observations
 contain end-effector state, Sawyer joint positions, goal-relative geometry,
 and padded object-relative geometry. Object names and candidate IDs are not
 features.
+
+## Create or edit a scene
+
+Do not edit MuJoCo XML by hand. Copy or edit
+`config/scenes/scene_sandwich_training.yaml`; each object only needs a name,
+primitive shape, size, XY position, color, and mass. Generate the XML with:
+
+```bash
+python3 scripts/generate_mujoco_scene.py \
+  --config config/scenes/scene_sandwich_training.yaml
+```
+
+The generator writes `src/assets/scene_sandwich_training.xml`, including the
+Sawyer model, table, plate, free joints, object geometry, and home keyframe.
+Supported primitives are `box`, `cylinder`, `sphere`, and `ellipsoid`.
 
 ## Setup
 
@@ -35,7 +50,8 @@ The environment expects RelaxedIK at
 
 ```bash
 .venv-mujoco/bin/python scripts/smoke_test_learned_q_env.py \
-  --steps 12 --seed 7 --goal-index 0
+  --scene-config config/scenes/scene_sandwich_training.yaml \
+  --steps 20 --seed 7 --goal-index 0
 ```
 
 Success requires valid IK and a reduction in goal distance.
@@ -46,6 +62,7 @@ Start with a moderate dataset while validating the reward and randomization:
 
 ```bash
 .venv-mujoco/bin/python scripts/collect_learned_q_transitions.py \
+  --scene-config config/scenes/scene_sandwich_training.yaml \
   --transitions 100000 \
   --seed 2026 \
   --output results/learned_q/sawyer_transitions.npz

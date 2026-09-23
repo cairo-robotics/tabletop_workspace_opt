@@ -54,7 +54,7 @@ class SawyerGoalQEnv(gym.Env):
         goal_hover_m=0.10,
         randomize_layout=True,
         workspace_bounds=((0.52, 0.80), (-0.22, 0.22)),
-        min_object_separation_m=0.075,
+        min_object_separation_m=0.025,
         seed=None,
     ):
         super().__init__()
@@ -139,11 +139,12 @@ class SawyerGoalQEnv(gym.Env):
                 raise FileNotFoundError("RelaxedIK dependency not found: {}".format(path))
         if str(wrapper_dir) not in sys.path:
             sys.path.insert(0, str(wrapper_dir))
-        from python_wrapper import RelaxedIKRust
+        import python_wrapper
 
-        # This RelaxedIK version resolves configs/urdfs from the process CWD.
-        with _working_directory(self.relaxed_ik_root):
-            self.relaxed_ik = RelaxedIKRust(str(settings_path))
+        self._relaxed_ik_class = python_wrapper.RelaxedIKRust
+        self._relaxed_ik_library = python_wrapper.lib
+        self._relaxed_ik_settings_path = settings_path
+        self.relaxed_ik = None
 
         self.action_space = spaces.Box(
             low=-self.max_action_m,
@@ -209,9 +210,13 @@ class SawyerGoalQEnv(gym.Env):
                     ],
                     dtype=np.float64,
                 )
-                required = self.min_object_separation_m + float(self.object_radii[index])
-                if all(np.linalg.norm(xy - other) >= required for other in positions):
-                    positions.append(xy)
+                radius = float(self.object_radii[index])
+                if all(
+                    np.linalg.norm(xy - other_xy)
+                    >= radius + other_radius + self.min_object_separation_m
+                    for other_xy, other_radius in positions
+                ):
+                    positions.append((xy, radius))
                     break
             else:
                 raise RuntimeError("could not sample a collision-free object layout")
@@ -219,6 +224,17 @@ class SawyerGoalQEnv(gym.Env):
             self.data.qpos[qpos_address + 3 : qpos_address + 7] = [1.0, 0.0, 0.0, 0.0]
             self.data.qvel[dof_address : dof_address + 6] = 0.0
         mujoco.mj_forward(self.model, self.data)
+
+    def _recreate_relaxed_ik(self):
+        """Start velocity IK from a clean goal state for every episode."""
+        if self.relaxed_ik is not None and getattr(self.relaxed_ik, "obj", None):
+            self._relaxed_ik_library.relaxed_ik_free(self.relaxed_ik.obj)
+            self.relaxed_ik.obj = None
+        # This RelaxedIK version resolves configs/urdfs from the process CWD.
+        with _working_directory(self.relaxed_ik_root):
+            self.relaxed_ik = self._relaxed_ik_class(
+                str(self._relaxed_ik_settings_path)
+            )
 
     def _observation(self):
         ee_position = self._ee_position()
@@ -258,6 +274,14 @@ class SawyerGoalQEnv(gym.Env):
         target = np.asarray(target, dtype=np.float64)
         if target.shape != (7,) or not np.all(np.isfinite(target)):
             return False
+        current = self._arm_qpos()
+        joint_ranges = self.model.jnt_range[self.arm_joint_ids]
+        if np.any(target < joint_ranges[:, 0]) or np.any(
+            target > joint_ranges[:, 1]
+        ):
+            return False
+        if np.max(np.abs(target - current)) > 0.30:
+            return False
         for _ in range(self.frame_skip):
             mujoco.mj_forward(self.model, self.data)
             gravity_compensation = (
@@ -283,7 +307,7 @@ class SawyerGoalQEnv(gym.Env):
         if self.goal_index < 0 or self.goal_index >= len(self.object_names):
             raise ValueError("goal_index is outside object_names")
         self.step_count = 0
-        self.relaxed_ik.reset(self.nominal_arm_qpos.tolist())
+        self._recreate_relaxed_ik()
         self._previous_ee_position = self._ee_position()
         observation = self._observation()
         self._previous_ee_position = observation["ee_position"].astype(np.float64)
@@ -347,5 +371,9 @@ class SawyerGoalQEnv(gym.Env):
         return observation, reward, reached, truncated, info
 
     def close(self):
+        if self.relaxed_ik is not None and getattr(self.relaxed_ik, "obj", None):
+            self._relaxed_ik_library.relaxed_ik_free(self.relaxed_ik.obj)
+            self.relaxed_ik.obj = None
+        self.relaxed_ik = None
         self.data = None
         self.model = None

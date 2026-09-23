@@ -1,0 +1,54 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="scene_sandwich_training">
+  <compiler angle="radian" coordinate="local" />
+  <option timestep="0.002" gravity="0 0 -9.81" impratio="10" />
+  <default>
+    <geom friction="3.0 0.1 0.01" solref="0.005 1" solimp="0.99 0.999 0.001" condim="4" />
+  </default>
+  <include file="sawyer-gripper.xml" />
+  <worldbody>
+    <light name="key_light" pos="1.2 1.0 2.0" dir="-1 -1 -1" directional="true" />
+    <geom name="floor" type="plane" size="2 2 0.1" pos="0 0 -0.001" rgba="0.2 0.2 0.2 1" />
+    <body name="tablelink" pos="0.6 0 0.88">
+      <geom name="tabletop" type="box" size="0.4 0.7 0.035" rgba="0.45 0.3 0.18 1" contype="1" conaffinity="1" />
+    </body>
+    <body name="plate" pos="0.4 -0.3 0.924" quat="1 0 0 0">
+      <geom name="landmark_plate" type="cylinder" size="0.09 0.008" rgba="0.82 0.88 0.92 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" />
+    </body>
+    <body name="bread_bottom" pos="0.5924 -0.0073 0.922" quat="1 0 0 0">
+      <freejoint name="bread_bottom_joint" />
+      <geom name="manip_object_bread_bottom" type="cylinder" size="0.045 0.006" rgba="0.82 0.59 0.3 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.06" />
+    </body>
+    <body name="beef_patty" pos="0.3437 -0.0893 0.922" quat="1 0 0 0">
+      <freejoint name="beef_patty_joint" />
+      <geom name="manip_object_beef_patty" type="cylinder" size="0.042 0.006" rgba="0.3 0.13 0.08 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.1" />
+    </body>
+    <body name="tomato" pos="0.6506 -0.2439 0.92" quat="1 0 0 0">
+      <freejoint name="tomato_joint" />
+      <geom name="manip_object_tomato" type="cylinder" size="0.04 0.004" rgba="0.86 0.12 0.1 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.04" />
+    </body>
+    <body name="onion" pos="0.7063 -0.0066 0.919" quat="1 0 0 0">
+      <freejoint name="onion_joint" />
+      <geom name="manip_object_onion" type="cylinder" size="0.038 0.003" rgba="0.76 0.58 0.82 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.03" />
+    </body>
+    <body name="cheese" pos="0.4416 0.014 0.919" quat="0.99820054 0 0 0.059964006">
+      <freejoint name="cheese_joint" />
+      <geom name="manip_object_cheese" type="box" size="0.04 0.04 0.003" rgba="0.98 0.77 0.12 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.03" />
+    </body>
+    <body name="bread_top" pos="0.5659 0.1365 0.932" quat="1 0 0 0">
+      <freejoint name="bread_top_joint" />
+      <geom name="manip_object_bread_top" type="ellipsoid" size="0.048 0.048 0.016" rgba="0.88 0.66 0.37 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.07" />
+    </body>
+    <body name="lettuce" pos="0.6997 -0.1219 0.919" quat="1 0 0 0">
+      <freejoint name="lettuce_joint" />
+      <geom name="manip_object_lettuce" type="cylinder" size="0.047 0.003" rgba="0.26 0.7 0.2 1" contype="1" conaffinity="1" friction="3.0 0.1 0.01" condim="4" mass="0.025" />
+    </body>
+  </worldbody>
+  <keyframe>
+    <key name="home" qpos="0 -1.1775 0 2.1761 0 0.5663 3.3124 0 0 0.5924 -0.0073 0.922 1 0 0 0 0.3437 -0.0893 0.922 1 0 0 0 0.6506 -0.2439 0.92 1 0 0 0 0.7063 -0.0066 0.919 1 0 0 0 0.4416 0.014 0.919 0.99820054 0 0 0.059964006 0.5659 0.1365 0.932 1 0 0 0 0.6997 -0.1219 0.919 1 0 0 0" />
+  </keyframe>
+  <visual>
+    <global offwidth="1280" offheight="960" />
+    <headlight ambient="0.30 0.30 0.30" diffuse="0.75 0.75 0.75" specular="0.15 0.15 0.15" />
+  </visual>
+</mujoco>
