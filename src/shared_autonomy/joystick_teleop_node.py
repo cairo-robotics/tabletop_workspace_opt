@@ -13,7 +13,7 @@ from geometry_msgs.msg import Pose, Twist
 from intera_core_msgs.msg import EndpointState
 from relaxed_ik_ros1.msg import EEPoseGoals, EEVelGoals
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Float32MultiArray
 from intera_interface import CHECK_VERSION, RobotEnable
 import rospkg
 import roslib
@@ -51,6 +51,22 @@ class JoystickInput:
         self.enable_teleop_z_limit = parse_bool_param(rospy.get_param("~enable_teleop_z_limit", False))
         self.teleop_min_ee_z = float(rospy.get_param("~teleop_min_ee_z", 0.08))
         self.z_limit_soft_margin_m = max(0.0, float(rospy.get_param("~z_limit_soft_margin_m", 0.005)))
+        self.enable_pomdp_assist_velocity = parse_bool_param(
+            rospy.get_param("~enable_pomdp_assist_velocity", False)
+        )
+        self.pomdp_assist_action_topic = str(
+            rospy.get_param("~pomdp_assist_action_topic", "/pomdp/assisted_action_xyz")
+        ).strip()
+        self.pomdp_assist_active_topic = str(
+            rospy.get_param("~pomdp_assist_active_topic", "/pomdp/assist_active")
+        ).strip()
+        self.pomdp_assist_max_age_sec = float(rospy.get_param("~pomdp_assist_max_age_sec", 0.35))
+        self.pomdp_assist_horizon_sec = max(1e-3, float(rospy.get_param("~pomdp_assist_horizon_sec", 1.0)))
+        self.pomdp_assist_velocity_gain = float(rospy.get_param("~pomdp_assist_velocity_gain", 1.0))
+        self.pomdp_assist_max_linear_mps = max(
+            0.0,
+            float(rospy.get_param("~pomdp_assist_max_linear_mps", 0.008)),
+        )
 
         # State
         self.linear = [0.0, 0.0, 0.0]
@@ -59,6 +75,9 @@ class JoystickInput:
         self.smoothed_angular = [0.0, 0.0, 0.0]
         self.paused = False
         self.latest_endpoint_pose = None
+        self.latest_pomdp_assist = [0.0, 0.0, 0.0]
+        self.latest_pomdp_assist_time = 0.0
+        self.pomdp_assist_active = False
         self.reanchor_goal_on_resume = False
 
         self.limb = limb
@@ -83,10 +102,33 @@ class JoystickInput:
             self.pause_callback,
             queue_size=1,
         )
+        if self.enable_pomdp_assist_velocity:
+            rospy.Subscriber(
+                self.pomdp_assist_action_topic,
+                Float32MultiArray,
+                self.pomdp_assist_callback,
+                queue_size=1,
+            )
+            rospy.Subscriber(
+                self.pomdp_assist_active_topic,
+                Bool,
+                self.pomdp_assist_active_callback,
+                queue_size=1,
+            )
         rospy.Timer(rospy.Duration(0.033), self.timer_callback)  # ~30 Hz
 
     def endpoint_callback(self, msg):
         self.latest_endpoint_pose = msg.pose
+
+    def pomdp_assist_callback(self, msg):
+        data = list(msg.data)
+        if len(data) < 3:
+            return
+        self.latest_pomdp_assist = [float(data[0]), float(data[1]), float(data[2])]
+        self.latest_pomdp_assist_time = rospy.Time.now().to_sec()
+
+    def pomdp_assist_active_callback(self, msg):
+        self.pomdp_assist_active = bool(msg.data)
 
     def _set_motion_pause_state(self, paused, on_resume_reanchor):
         self.linear = [0.0, 0.0, 0.0]
@@ -147,6 +189,34 @@ class JoystickInput:
 
         return z_vel
 
+    def _clip_linear_velocity(self, linear):
+        norm = sum(float(v) * float(v) for v in linear) ** 0.5
+        if norm <= self.max_lin_vel or norm <= 1e-9:
+            return list(linear)
+        scale = self.max_lin_vel / norm
+        return [float(v) * scale for v in linear]
+
+    def _fresh_pomdp_assist_velocity(self):
+        if not self.enable_pomdp_assist_velocity or not self.pomdp_assist_active:
+            return None
+        # QMDP assists an active planar user command; it must not initiate
+        # motion while the user has released the stick.
+        if (float(self.linear[0]) ** 2 + float(self.linear[1]) ** 2) ** 0.5 <= 1e-6:
+            return None
+        age = rospy.Time.now().to_sec() - float(self.latest_pomdp_assist_time)
+        if age < 0.0 or age > self.pomdp_assist_max_age_sec:
+            return None
+        velocity = [
+            self.pomdp_assist_velocity_gain * float(v) / self.pomdp_assist_horizon_sec
+            for v in self.latest_pomdp_assist
+        ]
+        norm = sum(float(v) * float(v) for v in velocity) ** 0.5
+        if norm > self.pomdp_assist_max_linear_mps > 0.0:
+            scale = self.pomdp_assist_max_linear_mps / norm
+            velocity = [float(v) * scale for v in velocity]
+        velocity[2] = self._limit_downward_z_velocity(velocity[2])
+        return velocity
+
     def joy_callback(self, joy_msg):
         """Map joystick input to end-effector velocities with LT modifier for yaw."""
         if self.paused:
@@ -199,9 +269,20 @@ class JoystickInput:
             if self._publish_current_pose_goal():
                 self.reanchor_goal_on_resume = False
 
+        assist_linear = self._fresh_pomdp_assist_velocity()
+        if assist_linear is None:
+            target_linear = self._clip_linear_velocity(self.linear)
+        else:
+            # QMDP supplies the complete planar command. Preserve direct user
+            # control of height; QMDP never controls descent in this setup.
+            target_linear = self._clip_linear_velocity(
+                [assist_linear[0], assist_linear[1], self.linear[2]]
+            )
+        target_linear[2] = self._limit_downward_z_velocity(target_linear[2])
+
         # Smoothing
         for i in range(3):
-            self.smoothed_linear[i] = (1 - self.alpha) * self.smoothed_linear[i] + self.alpha * self.linear[i]
+            self.smoothed_linear[i] = (1 - self.alpha) * self.smoothed_linear[i] + self.alpha * target_linear[i]
             self.smoothed_angular[i] = (1 - self.alpha) * self.smoothed_angular[i] + self.alpha * self.angular[i]
         self.smoothed_linear[2] = self._limit_downward_z_velocity(self.smoothed_linear[2])
 

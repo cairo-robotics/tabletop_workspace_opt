@@ -59,6 +59,9 @@ DEFAULT_COLUMNS = [
     "mean_distribution_snapshot_count",
     "mean_casper_prediction_count",
     "mean_casper_confident_count",
+    "mean_casper_self_consistency_confident_count",
+    "mean_casper_temporal_gate_blocked_count",
+    "mean_casper_temporal_stable_count",
     "mean_casper_intent_switch_count",
     "mean_casper_mean_latency_sec",
     "mean_casper_agreement_with_top_goal_rate",
@@ -68,6 +71,37 @@ DEFAULT_COLUMNS = [
     "mean_casper_first_stable_target_prediction_sec",
     "mean_casper_wrong_confident_count",
     "mean_casper_wrong_confident_rate",
+    "mean_promptdp_prediction_count",
+    "mean_promptdp_confident_count",
+    "mean_promptdp_intent_switch_count",
+    "mean_promptdp_mean_latency_sec",
+    "mean_promptdp_agreement_with_top_goal_rate",
+    "promptdp_final_target_match_rate",
+    "mean_promptdp_first_confident_target_prediction_sec",
+    "mean_promptdp_wrong_confident_count",
+    "mean_promptdp_wrong_confident_rate",
+    "promptdp_precommit_final_target_match_rate",
+    "mean_promptdp_precommit_prediction_count",
+    "mean_promptdp_precommit_confident_count",
+    "mean_promptdp_precommit_intent_switch_count",
+    "mean_promptdp_precommit_distinct_intents",
+    "mean_promptdp_precommit_first_target_prediction_sec",
+    "mean_promptdp_precommit_first_confident_prediction_sec",
+    "mean_promptdp_precommit_first_confident_target_prediction_sec",
+    "mean_promptdp_precommit_first_stable_target_prediction_sec",
+    "mean_promptdp_precommit_wrong_confident_count",
+    "mean_promptdp_precommit_wrong_confident_rate",
+    "pomdp_precommit_final_target_match_rate",
+    "mean_pomdp_precommit_prediction_count",
+    "mean_pomdp_precommit_confident_count",
+    "mean_pomdp_precommit_intent_switch_count",
+    "mean_pomdp_precommit_distinct_intents",
+    "mean_pomdp_precommit_first_target_prediction_sec",
+    "mean_pomdp_precommit_first_confident_prediction_sec",
+    "mean_pomdp_precommit_first_confident_target_prediction_sec",
+    "mean_pomdp_precommit_first_stable_target_prediction_sec",
+    "mean_pomdp_precommit_wrong_confident_count",
+    "mean_pomdp_precommit_wrong_confident_rate",
     "mean_top_goal_first_target_sec",
     "mean_top_goal_first_stable_target_sec",
     "mean_top_goal_wrong_switch_count",
@@ -214,10 +248,15 @@ def _safe_rate(numerator, denominator):
     return float(numerator) / float(denominator)
 
 
-def _float_or_none(value):
-    if value in (None, ""):
-        return None
-    return float(value)
+def _float_or_none(value, default=None):
+    try:
+        if value in (None, ""):
+            return default
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            return 1.0 if value.strip().lower() == "true" else 0.0
+        return float(value)
+    except Exception:
+        return default
 
 
 def _stringify(value):
@@ -283,6 +322,115 @@ def _first_stable_time(items, predicate, min_count=2):
     return None
 
 
+def _prediction_time(item):
+    return _float_or_none(item.get("t_rel_sec"), default=1e12)
+
+
+def _sorted_predictions(items):
+    return sorted(
+        [item for item in items if isinstance(item, dict)],
+        key=lambda item: _prediction_time(item),
+    )
+
+
+def _predicted_id(item):
+    return str(item.get("predicted_candidate_id") or item.get("intent_id") or "").strip()
+
+
+def _precommit_predictions(predictions, commit_sec):
+    if commit_sec is None:
+        return _sorted_predictions(predictions)
+    return [
+        item
+        for item in _sorted_predictions(predictions)
+        if _prediction_time(item) <= float(commit_sec)
+    ]
+
+
+def _latest_prediction(items):
+    rows = _sorted_predictions(items)
+    return rows[-1] if rows else {}
+
+
+def _intent_switch_count(items):
+    count = 0
+    previous = ""
+    for item in _sorted_predictions(items):
+        current = _predicted_id(item)
+        if not current:
+            continue
+        if previous and current != previous:
+            count += 1
+        previous = current
+    return count
+
+
+def _distinct_intents(items):
+    values = []
+    for item in _sorted_predictions(items):
+        current = _predicted_id(item)
+        if current and current not in values:
+            values.append(current)
+    return values
+
+
+def _advisor_derived_metrics(prefix, predictions, latest, target_set, commit_sec):
+    confident = [item for item in predictions if bool(item.get("confident"))]
+    wrong_confident = [
+        item
+        for item in confident
+        if target_set and _predicted_id(item) not in target_set
+    ]
+    precommit = _precommit_predictions(predictions, commit_sec)
+    precommit_confident = [item for item in precommit if bool(item.get("confident"))]
+    precommit_latest = _latest_prediction(precommit)
+    precommit_latest_id = _predicted_id(precommit_latest)
+    precommit_wrong_confident = [
+        item
+        for item in precommit_confident
+        if target_set and _predicted_id(item) not in target_set
+    ]
+    return {
+        "{}_final_matches_target".format(prefix): bool(target_set and latest in target_set),
+        "{}_first_confident_target_prediction_sec".format(prefix): _first_time(
+            confident,
+            lambda item: _predicted_id(item) in target_set,
+        ),
+        "{}_wrong_confident_count".format(prefix): len(wrong_confident),
+        "{}_wrong_confident_rate".format(prefix): (
+            float(len(wrong_confident)) / float(len(confident)) if confident else None
+        ),
+        "{}_precommit_prediction_count".format(prefix): len(precommit),
+        "{}_precommit_confident_count".format(prefix): len(precommit_confident),
+        "{}_precommit_final_matches_target".format(prefix): bool(target_set and precommit_latest_id in target_set),
+        "{}_precommit_intent_switch_count".format(prefix): _intent_switch_count(precommit),
+        "{}_precommit_distinct_intents".format(prefix): len(_distinct_intents(precommit)),
+        "{}_precommit_first_target_prediction_sec".format(prefix): _first_time(
+            precommit,
+            lambda item: _predicted_id(item) in target_set,
+        ),
+        "{}_precommit_first_confident_prediction_sec".format(prefix): _first_time(
+            precommit_confident,
+            lambda _item: True,
+        ),
+        "{}_precommit_first_confident_target_prediction_sec".format(prefix): _first_time(
+            precommit_confident,
+            lambda item: _predicted_id(item) in target_set,
+        ),
+        "{}_precommit_first_stable_target_prediction_sec".format(prefix): _first_stable_time(
+            precommit_confident,
+            lambda item: _predicted_id(item) in target_set,
+            min_count=2,
+        ),
+        "{}_precommit_wrong_confident_count".format(prefix): len(precommit_wrong_confident),
+        "{}_precommit_wrong_confident_rate".format(prefix): (
+            float(len(precommit_wrong_confident)) / float(len(precommit_confident))
+            if precommit_confident
+            else None
+        ),
+    }
+
+
 def _target_candidate_ids(trial, label_to_candidate_id):
     labels = []
     final_goal = str(trial.get("final_inferred_goal") or "").strip()
@@ -304,6 +452,7 @@ def _target_candidate_ids(trial, label_to_candidate_id):
 def _derived_trial_metrics(trial, label_to_candidate_id):
     target_set = set(_target_candidate_ids(trial, label_to_candidate_id))
     casper_predictions = [item for item in _as_list(trial.get("casper_predictions")) if isinstance(item, dict)]
+    promptdp_predictions = [item for item in _as_list(trial.get("promptdp_predictions")) if isinstance(item, dict)]
     intent_timeline = [item for item in _as_list(trial.get("intent_timeline")) if isinstance(item, dict)]
     confident = [item for item in casper_predictions if bool(item.get("confident"))]
     wrong_confident = [
@@ -312,7 +461,8 @@ def _derived_trial_metrics(trial, label_to_candidate_id):
         if target_set and str(item.get("predicted_candidate_id") or "").strip() not in target_set
     ]
     latest = str(trial.get("casper_latest_candidate_id") or "").strip()
-    return {
+    commit_sec = _float_or_none(trial.get("time_to_commit_sec"))
+    metrics = {
         "casper_final_matches_target": bool(target_set and latest in target_set),
         "casper_first_target_prediction_sec": _first_time(
             casper_predictions,
@@ -348,6 +498,21 @@ def _derived_trial_metrics(trial, label_to_candidate_id):
             and str(item.get("top_goal_candidate_id") or "").strip() not in target_set
         ),
     }
+    metrics.update(
+        _advisor_derived_metrics(
+            "promptdp",
+            promptdp_predictions,
+            str(trial.get("promptdp_latest_candidate_id") or "").strip(),
+            target_set,
+            commit_sec,
+        )
+    )
+    pomdp_aliases = {}
+    for key, value in metrics.items():
+        if key.startswith("promptdp_precommit_"):
+            pomdp_aliases["pomdp_" + key[len("promptdp_"):]] = value
+    metrics.update(pomdp_aliases)
+    return metrics
 
 
 def _group_key(trial):
@@ -401,9 +566,23 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
     distribution_snapshot_counts = [_float_or_none(trial.get("distribution_snapshot_count")) for trial in trials]
     casper_prediction_counts = [_float_or_none(trial.get("casper_prediction_count")) for trial in trials]
     casper_confident_counts = [_float_or_none(trial.get("casper_confident_count")) for trial in trials]
+    casper_self_consistency_confident_counts = [
+        _float_or_none(trial.get("casper_self_consistency_confident_count")) for trial in trials
+    ]
+    casper_temporal_gate_blocked_counts = [
+        _float_or_none(trial.get("casper_temporal_gate_blocked_count")) for trial in trials
+    ]
+    casper_temporal_stable_counts = [
+        _float_or_none(trial.get("casper_temporal_stable_count")) for trial in trials
+    ]
     casper_switches = [_float_or_none(trial.get("casper_intent_switch_count")) for trial in trials]
     casper_latencies = [_float_or_none(trial.get("casper_mean_latency_sec")) for trial in trials]
     casper_agreement_rates = [_float_or_none(trial.get("casper_agreement_with_top_goal_rate")) for trial in trials]
+    promptdp_prediction_counts = [_float_or_none(trial.get("promptdp_prediction_count")) for trial in trials]
+    promptdp_confident_counts = [_float_or_none(trial.get("promptdp_confident_count")) for trial in trials]
+    promptdp_switches = [_float_or_none(trial.get("promptdp_intent_switch_count")) for trial in trials]
+    promptdp_latencies = [_float_or_none(trial.get("promptdp_mean_latency_sec")) for trial in trials]
+    promptdp_agreement_rates = [_float_or_none(trial.get("promptdp_agreement_with_top_goal_rate")) for trial in trials]
     derived = [_derived_trial_metrics(trial, label_to_candidate_id) for trial in trials]
     casper_target_matches = [1.0 if item["casper_final_matches_target"] else 0.0 for item in derived]
     casper_first_target = [item["casper_first_target_prediction_sec"] for item in derived]
@@ -411,6 +590,45 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
     casper_first_stable_target = [item["casper_first_stable_target_prediction_sec"] for item in derived]
     casper_wrong_confident_counts = [float(item["casper_wrong_confident_count"]) for item in derived]
     casper_wrong_confident_rates = [item["casper_wrong_confident_rate"] for item in derived]
+    promptdp_target_matches = [1.0 if item["promptdp_final_matches_target"] else 0.0 for item in derived]
+    promptdp_first_confident_target = [
+        item["promptdp_first_confident_target_prediction_sec"] for item in derived
+    ]
+    promptdp_wrong_confident_counts = [float(item["promptdp_wrong_confident_count"]) for item in derived]
+    promptdp_wrong_confident_rates = [item["promptdp_wrong_confident_rate"] for item in derived]
+    promptdp_precommit_target_matches = [
+        1.0 if item["promptdp_precommit_final_matches_target"] else 0.0 for item in derived
+    ]
+    promptdp_precommit_prediction_counts = [
+        float(item["promptdp_precommit_prediction_count"]) for item in derived
+    ]
+    promptdp_precommit_confident_counts = [
+        float(item["promptdp_precommit_confident_count"]) for item in derived
+    ]
+    promptdp_precommit_switches = [
+        float(item["promptdp_precommit_intent_switch_count"]) for item in derived
+    ]
+    promptdp_precommit_distinct_intents = [
+        float(item["promptdp_precommit_distinct_intents"]) for item in derived
+    ]
+    promptdp_precommit_first_target = [
+        item["promptdp_precommit_first_target_prediction_sec"] for item in derived
+    ]
+    promptdp_precommit_first_confident = [
+        item["promptdp_precommit_first_confident_prediction_sec"] for item in derived
+    ]
+    promptdp_precommit_first_confident_target = [
+        item["promptdp_precommit_first_confident_target_prediction_sec"] for item in derived
+    ]
+    promptdp_precommit_first_stable_target = [
+        item["promptdp_precommit_first_stable_target_prediction_sec"] for item in derived
+    ]
+    promptdp_precommit_wrong_confident_counts = [
+        float(item["promptdp_precommit_wrong_confident_count"]) for item in derived
+    ]
+    promptdp_precommit_wrong_confident_rates = [
+        item["promptdp_precommit_wrong_confident_rate"] for item in derived
+    ]
     top_goal_first_target = [item["top_goal_first_target_sec"] for item in derived]
     top_goal_first_stable_target = [item["top_goal_first_stable_target_sec"] for item in derived]
     top_goal_wrong_switches = [float(item["top_goal_wrong_switch_count"]) for item in derived]
@@ -477,6 +695,9 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
         "mean_distribution_snapshot_count": _safe_mean(present(distribution_snapshot_counts)),
         "mean_casper_prediction_count": _safe_mean(present(casper_prediction_counts)),
         "mean_casper_confident_count": _safe_mean(present(casper_confident_counts)),
+        "mean_casper_self_consistency_confident_count": _safe_mean(present(casper_self_consistency_confident_counts)),
+        "mean_casper_temporal_gate_blocked_count": _safe_mean(present(casper_temporal_gate_blocked_counts)),
+        "mean_casper_temporal_stable_count": _safe_mean(present(casper_temporal_stable_counts)),
         "mean_casper_intent_switch_count": _safe_mean(present(casper_switches)),
         "mean_casper_mean_latency_sec": _safe_mean(present(casper_latencies)),
         "mean_casper_agreement_with_top_goal_rate": _safe_mean(present(casper_agreement_rates)),
@@ -486,6 +707,63 @@ def _build_block_row(trials, autonomy_mode, label_to_candidate_id):
         "mean_casper_first_stable_target_prediction_sec": _safe_mean(present(casper_first_stable_target)),
         "mean_casper_wrong_confident_count": _safe_mean(present(casper_wrong_confident_counts)),
         "mean_casper_wrong_confident_rate": _safe_mean(present(casper_wrong_confident_rates)),
+        "mean_promptdp_prediction_count": _safe_mean(present(promptdp_prediction_counts)),
+        "mean_promptdp_confident_count": _safe_mean(present(promptdp_confident_counts)),
+        "mean_promptdp_intent_switch_count": _safe_mean(present(promptdp_switches)),
+        "mean_promptdp_mean_latency_sec": _safe_mean(present(promptdp_latencies)),
+        "mean_promptdp_agreement_with_top_goal_rate": _safe_mean(present(promptdp_agreement_rates)),
+        "promptdp_final_target_match_rate": _safe_mean(promptdp_target_matches),
+        "mean_promptdp_first_confident_target_prediction_sec": _safe_mean(
+            present(promptdp_first_confident_target)
+        ),
+        "mean_promptdp_wrong_confident_count": _safe_mean(present(promptdp_wrong_confident_counts)),
+        "mean_promptdp_wrong_confident_rate": _safe_mean(present(promptdp_wrong_confident_rates)),
+        "promptdp_precommit_final_target_match_rate": _safe_mean(promptdp_precommit_target_matches),
+        "mean_promptdp_precommit_prediction_count": _safe_mean(present(promptdp_precommit_prediction_counts)),
+        "mean_promptdp_precommit_confident_count": _safe_mean(present(promptdp_precommit_confident_counts)),
+        "mean_promptdp_precommit_intent_switch_count": _safe_mean(present(promptdp_precommit_switches)),
+        "mean_promptdp_precommit_distinct_intents": _safe_mean(present(promptdp_precommit_distinct_intents)),
+        "mean_promptdp_precommit_first_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_target)
+        ),
+        "mean_promptdp_precommit_first_confident_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_confident)
+        ),
+        "mean_promptdp_precommit_first_confident_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_confident_target)
+        ),
+        "mean_promptdp_precommit_first_stable_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_stable_target)
+        ),
+        "mean_promptdp_precommit_wrong_confident_count": _safe_mean(
+            present(promptdp_precommit_wrong_confident_counts)
+        ),
+        "mean_promptdp_precommit_wrong_confident_rate": _safe_mean(
+            present(promptdp_precommit_wrong_confident_rates)
+        ),
+        "pomdp_precommit_final_target_match_rate": _safe_mean(promptdp_precommit_target_matches),
+        "mean_pomdp_precommit_prediction_count": _safe_mean(present(promptdp_precommit_prediction_counts)),
+        "mean_pomdp_precommit_confident_count": _safe_mean(present(promptdp_precommit_confident_counts)),
+        "mean_pomdp_precommit_intent_switch_count": _safe_mean(present(promptdp_precommit_switches)),
+        "mean_pomdp_precommit_distinct_intents": _safe_mean(present(promptdp_precommit_distinct_intents)),
+        "mean_pomdp_precommit_first_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_target)
+        ),
+        "mean_pomdp_precommit_first_confident_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_confident)
+        ),
+        "mean_pomdp_precommit_first_confident_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_confident_target)
+        ),
+        "mean_pomdp_precommit_first_stable_target_prediction_sec": _safe_mean(
+            present(promptdp_precommit_first_stable_target)
+        ),
+        "mean_pomdp_precommit_wrong_confident_count": _safe_mean(
+            present(promptdp_precommit_wrong_confident_counts)
+        ),
+        "mean_pomdp_precommit_wrong_confident_rate": _safe_mean(
+            present(promptdp_precommit_wrong_confident_rates)
+        ),
         "mean_top_goal_first_target_sec": _safe_mean(present(top_goal_first_target)),
         "mean_top_goal_first_stable_target_sec": _safe_mean(present(top_goal_first_stable_target)),
         "mean_top_goal_wrong_switch_count": _safe_mean(present(top_goal_wrong_switches)),

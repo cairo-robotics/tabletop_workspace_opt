@@ -1,0 +1,12 @@
+model_type: pomdp_maxent_user_model
+created_at: '2026-09-11T14:03:38.166243'
+weights:
+  distance_weight: 2.049999951454585
+  progress_weight: 13.95000016368087
+  joystick_alignment_weight: 1.950000004211978
+  temperature: 1.0
+  user_action_step_m: 0.025
+feature_order:
+- negative_next_distance_m
+- user_progress_m
+- joystick_alignment

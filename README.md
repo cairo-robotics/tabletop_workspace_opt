@@ -189,6 +189,7 @@ If your shell is using a non-system Python, switch back so ROS uses `/usr/bin/py
 
 ```bash
 cd ~/catkin_ws
+
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/ros/noetic/bin:$PATH
 source /opt/ros/noetic/setup.bash
 source ~/catkin_ws/devel/setup.bash

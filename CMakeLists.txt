@@ -168,7 +168,11 @@ include_directories(
 ## in contrast to setup.py, you can choose the destination
 catkin_install_python(PROGRAMS
   scripts/apriltag_grasp_demo.py
+  scripts/calibrate_pomdp_user_model.py
+  scripts/evaluate_pomdp_layout.py
+  scripts/plot_qmdp_run_effectiveness.py
   scripts/pca_brick_grasp_node.py
+  scripts/pomdp_online_node.py
   scripts/sam_lego_grasp_node.py
   scripts/sam_manual_labeler_node.py
   scripts/sam_sandwich_grasp_node.py

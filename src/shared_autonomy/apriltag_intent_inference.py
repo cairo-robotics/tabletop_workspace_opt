@@ -44,6 +44,30 @@ class AprilTagIntentInference:
         self.casper_prediction_max_age_sec = float(rospy.get_param("~casper_prediction_max_age_sec", 8.0))
         self.casper_min_model_confidence = float(rospy.get_param("~casper_min_model_confidence", 0.0))
         self.casper_require_confident = _parse_bool_param(rospy.get_param("~casper_require_confident", True))
+        self.promptdp_prediction_topic = str(
+            rospy.get_param(
+                "~pomdp_prediction_topic",
+                rospy.get_param("~promptdp_prediction_topic", "/pomdp/prediction"),
+            )
+        ).strip()
+        self.promptdp_prediction_max_age_sec = float(
+            rospy.get_param(
+                "~pomdp_prediction_max_age_sec",
+                rospy.get_param("~promptdp_prediction_max_age_sec", 1.0),
+            )
+        )
+        self.promptdp_min_model_confidence = float(
+            rospy.get_param(
+                "~pomdp_min_model_confidence",
+                rospy.get_param("~promptdp_min_model_confidence", 0.0),
+            )
+        )
+        self.promptdp_require_confident = _parse_bool_param(
+            rospy.get_param(
+                "~pomdp_require_confident",
+                rospy.get_param("~promptdp_require_confident", True),
+            )
+        )
         self.beta_distance = float(rospy.get_param("~beta_distance", self.beta))
         self.beta_user_alignment = float(rospy.get_param("~beta_user_alignment", 1.0))
         self.beta_progress = float(rospy.get_param("~beta_progress", self.beta_distance))
@@ -83,6 +107,8 @@ class AprilTagIntentInference:
         self.selected_grasp_label = ""
         self.latest_casper_prediction = None
         self.latest_casper_wait_reason = "no_prediction"
+        self.latest_promptdp_prediction = None
+        self.latest_promptdp_wait_reason = "no_prediction"
 
         self.pub_dist = rospy.Publisher("~distribution", Float32MultiArray, queue_size=1)
         self.pub_dist_labels = rospy.Publisher("~distribution_labels", Int32MultiArray, queue_size=1)
@@ -100,10 +126,12 @@ class AprilTagIntentInference:
         rospy.Subscriber(self.selected_grasp_label_topic, String, self._selected_grasp_label_cb, queue_size=1)
         if self._casper_score_model():
             rospy.Subscriber(self.casper_prediction_topic, String, self._casper_prediction_cb, queue_size=10)
+        if self._promptdp_score_model():
+            rospy.Subscriber(self.promptdp_prediction_topic, String, self._promptdp_prediction_cb, queue_size=10)
         rospy.Timer(rospy.Duration(1.0 / max(1.0, self.publish_rate_hz)), self._tick)
 
         rospy.loginfo(
-            "[apriltag_intent_inference] ready candidates=%s ee=%s joy=%s score_model=%s beta_distance=%.2f beta_progress=%.2f beta_alignment=%.2f distance_space=%s casper_topic=%s",
+            "[apriltag_intent_inference] ready candidates=%s ee=%s joy=%s score_model=%s beta_distance=%.2f beta_progress=%.2f beta_alignment=%.2f distance_space=%s casper_topic=%s pomdp_topic=%s",
             self.candidates_topic,
             self.end_effector_topic,
             self.joy_topic,
@@ -113,6 +141,7 @@ class AprilTagIntentInference:
             self.beta_user_alignment,
             self.intent_distance_space,
             self.casper_prediction_topic if self._casper_score_model() else "unused",
+            self.promptdp_prediction_topic if self._promptdp_score_model() else "unused",
         )
 
     def _ee_cb(self, msg):
@@ -175,6 +204,8 @@ class AprilTagIntentInference:
         self.last_move_t = None
         if reason != "casper_waiting":
             self.latest_casper_prediction = None
+        if reason != "promptdp_waiting":
+            self.latest_promptdp_prediction = None
         self.pub_dist.publish(Float32MultiArray(data=[]))
         self.pub_top.publish(String(data=""))
         self.pub_top_prob.publish(Float32(data=0.0))
@@ -193,21 +224,45 @@ class AprilTagIntentInference:
     def _casper_score_model(self):
         return self.intent_score_model in ("casper", "casper_vlm", "vlm", "vlm_intent")
 
+    def _promptdp_score_model(self):
+        return self.intent_score_model in (
+            "pomdp",
+            "diffusion_policy",
+            "prompt_policy",
+        )
+
     def _casper_prediction_cb(self, msg):
+        parsed = self._parse_external_prediction_msg(msg, "CASPER")
+        if parsed is None:
+            return
+        prediction, wait_reason = parsed
+        self.latest_casper_prediction = prediction
+        self.latest_casper_wait_reason = wait_reason
+
+    def _promptdp_prediction_cb(self, msg):
+        parsed = self._parse_external_prediction_msg(msg, "POMDP")
+        if parsed is None:
+            return
+        prediction, wait_reason = parsed
+        self.latest_promptdp_prediction = prediction
+        self.latest_promptdp_wait_reason = wait_reason
+
+    def _parse_external_prediction_msg(self, msg, source_name):
         try:
             payload = json.loads(str(msg.data))
         except Exception as exc:
-            rospy.logwarn_throttle(3.0, "[apriltag_intent_inference] invalid CASPER prediction json: %s", exc)
-            return
+            rospy.logwarn_throttle(
+                3.0,
+                "[apriltag_intent_inference] invalid %s prediction json: %s",
+                source_name,
+                exc,
+            )
+            return None
         if payload.get("reset"):
-            self.latest_casper_prediction = None
-            self.latest_casper_wait_reason = str(payload.get("failure_reason") or "prediction_reset")
-            return
+            return None, str(payload.get("failure_reason") or "prediction_reset")
         candidate_id = str(payload.get("predicted_candidate_id") or "").strip()
         if not candidate_id:
-            self.latest_casper_prediction = None
-            self.latest_casper_wait_reason = str(payload.get("failure_reason") or "no_intent")
-            return
+            return None, str(payload.get("failure_reason") or "no_intent")
         try:
             model_confidence = float(payload.get("model_confidence", 0.0))
         except Exception:
@@ -221,17 +276,48 @@ class AprilTagIntentInference:
             vote_id = str(pred.get("intent_id") or "").strip()
             if vote_id:
                 votes[vote_id] = votes.get(vote_id, 0) + 1
+        probabilities = {}
+        for item in payload.get("candidates") or []:
+            if not isinstance(item, dict):
+                continue
+            prob_id = str(item.get("candidate_id") or item.get("intent_id") or "").strip()
+            if not prob_id:
+                continue
+            raw_prob = item.get("probability", item.get("posterior_belief", item.get("belief")))
+            try:
+                prob = float(raw_prob)
+            except Exception:
+                continue
+            if math.isfinite(prob) and prob > 0.0:
+                probabilities[prob_id] = probabilities.get(prob_id, 0.0) + prob
+        for key in ("probabilities", "belief", "distribution"):
+            raw_dist = payload.get(key)
+            if not isinstance(raw_dist, dict):
+                continue
+            for prob_id, raw_prob in raw_dist.items():
+                prob_id = str(prob_id).strip()
+                if not prob_id:
+                    continue
+                try:
+                    prob = float(raw_prob)
+                except Exception:
+                    continue
+                if math.isfinite(prob) and prob > 0.0:
+                    probabilities[prob_id] = probabilities.get(prob_id, 0.0) + prob
+        if not votes:
+            votes[candidate_id] = 1
         total_votes = sum(votes.values())
-        self.latest_casper_prediction = {
+        return {
             "candidate_id": candidate_id,
             "model_confidence": max(0.0, min(1.0, model_confidence)),
             "self_consistency_confidence": max(0.0, min(1.0, self_consistency)),
             "confident": bool(payload.get("confident", False)),
+            "probabilities": probabilities,
             "votes": votes,
             "total_votes": total_votes,
             "stamp": rospy.Time.now(),
             "raw": payload,
-        }
+        }, "ok"
 
     def _candidate_allowed(self, label):
         if not self.allowed_tag_ids:
@@ -242,25 +328,57 @@ class AprilTagIntentInference:
             return False
 
     def _compute_casper_distribution(self):
+        return self._compute_external_prediction_distribution(
+            self.latest_casper_prediction,
+            max_age_sec=self.casper_prediction_max_age_sec,
+            require_confident=self.casper_require_confident,
+            min_model_confidence=self.casper_min_model_confidence,
+            wait_attr="latest_casper_wait_reason",
+        )
+
+    def _compute_promptdp_distribution(self):
+        return self._compute_external_prediction_distribution(
+            self.latest_promptdp_prediction,
+            max_age_sec=self.promptdp_prediction_max_age_sec,
+            require_confident=self.promptdp_require_confident,
+            min_model_confidence=self.promptdp_min_model_confidence,
+            wait_attr="latest_promptdp_wait_reason",
+        )
+
+    def _compute_external_prediction_distribution(
+        self,
+        pred,
+        max_age_sec,
+        require_confident,
+        min_model_confidence,
+        wait_attr,
+    ):
         if not self.candidates:
-            self.latest_casper_wait_reason = "no_candidates"
+            setattr(self, wait_attr, "no_candidates")
             return []
-        pred = self.latest_casper_prediction
         if pred is None:
-            self.latest_casper_wait_reason = "no_prediction"
+            setattr(self, wait_attr, "no_prediction")
             return []
         age = (rospy.Time.now() - pred["stamp"]).to_sec()
-        if age < 0.0 or age > self.casper_prediction_max_age_sec:
-            self.latest_casper_wait_reason = "prediction_stale age={:.2f}s max={:.2f}s".format(
-                age, self.casper_prediction_max_age_sec
+        if age < 0.0 or age > max_age_sec:
+            setattr(
+                self,
+                wait_attr,
+                "prediction_stale age={:.2f}s max={:.2f}s".format(
+                    age, max_age_sec
+                ),
             )
             return []
-        if self.casper_require_confident and not pred.get("confident"):
-            self.latest_casper_wait_reason = "prediction_not_confident"
+        if require_confident and not pred.get("confident"):
+            setattr(self, wait_attr, "prediction_not_confident")
             return []
-        if float(pred.get("model_confidence") or 0.0) < self.casper_min_model_confidence:
-            self.latest_casper_wait_reason = "confidence_low model={:.2f} min={:.2f}".format(
-                float(pred.get("model_confidence") or 0.0), self.casper_min_model_confidence
+        if float(pred.get("model_confidence") or 0.0) < min_model_confidence:
+            setattr(
+                self,
+                wait_attr,
+                "confidence_low model={:.2f} min={:.2f}".format(
+                    float(pred.get("model_confidence") or 0.0), min_model_confidence
+                ),
             )
             return []
 
@@ -270,26 +388,45 @@ class AprilTagIntentInference:
             if self._candidate_allowed(label)
         ]
         if not allowed_candidates:
-            self.latest_casper_wait_reason = "no_allowed_candidates"
+            setattr(self, wait_attr, "no_allowed_candidates")
             return []
         allowed_labels = [label for label, _ in allowed_candidates]
         predicted = str(pred.get("candidate_id") or "").strip()
-        if predicted not in allowed_labels:
-            self.latest_casper_wait_reason = "predicted_not_allowed predicted={} allowed={}".format(
-                predicted, ",".join(allowed_labels)
+        probabilities = {}
+        for key, raw_value in (pred.get("probabilities") or {}).items():
+            label = str(key)
+            if label not in allowed_labels:
+                continue
+            try:
+                value = float(raw_value)
+            except Exception:
+                continue
+            if math.isfinite(value) and value > 0.0:
+                probabilities[label] = value
+        if predicted not in allowed_labels and not probabilities:
+            setattr(
+                self,
+                wait_attr,
+                "predicted_not_allowed predicted={} allowed={}".format(
+                    predicted, ",".join(allowed_labels)
+                ),
             )
             return []
 
-        votes = {str(k): int(v) for k, v in (pred.get("votes") or {}).items() if str(k) in allowed_labels}
-        total_votes = int(pred.get("total_votes") or sum(votes.values()) or 0)
-        if votes and total_votes > 0:
-            probs = [float(votes.get(label, 0)) / float(total_votes) for label in allowed_labels]
+        if probabilities and sum(probabilities.values()) > 0.0:
+            total_prob = max(sum(probabilities.values()), 1e-9)
+            probs = [float(probabilities.get(label, 0.0)) / total_prob for label in allowed_labels]
         else:
-            probs = [1.0 if label == predicted else 0.0 for label in allowed_labels]
+            votes = {str(k): int(v) for k, v in (pred.get("votes") or {}).items() if str(k) in allowed_labels}
+            total_votes = int(pred.get("total_votes") or sum(votes.values()) or 0)
+            if votes and total_votes > 0:
+                probs = [float(votes.get(label, 0)) / float(total_votes) for label in allowed_labels]
+            else:
+                probs = [1.0 if label == predicted else 0.0 for label in allowed_labels]
 
         if sum(probs) <= 0.0:
             probs = [1.0 if label == predicted else 0.0 for label in allowed_labels]
-        self.latest_casper_wait_reason = "ok"
+        setattr(self, wait_attr, "ok")
         return [(label, pose_msg, prob) for (label, pose_msg), prob in zip(allowed_candidates, probs)]
 
     def _update_reach_state(self, msg):
@@ -323,6 +460,16 @@ class AprilTagIntentInference:
         if self.latest_ee is None or not self.candidates:
             return []
 
+        trajectory_cost_model = self.intent_score_model in (
+            "trajectory",
+            "trajectory_cost",
+            "path_cost",
+        )
+        trajectory_fusion_model = self.intent_score_model in (
+            "trajectory_fusion",
+            "motion",
+            "approach",
+        )
         current = (
             float(self.latest_ee.position.x),
             float(self.latest_ee.position.y),
@@ -331,16 +478,20 @@ class AprilTagIntentInference:
         joystick_vec = self._joystick_xy_vector()
         joystick_dir = None if joystick_vec is None else joystick_vec[0]
         scoring_current = current
-        if self.joystick_intent_model in ("projected_position", "projected", "prediction"):
+        if not trajectory_cost_model and self.joystick_intent_model in ("projected_position", "projected", "prediction"):
             projected = self._projected_current_position(current, joystick_vec)
             if projected is not None:
                 scoring_current = projected
-        if self.start_point is None:
+        if trajectory_cost_model:
+            if self.start_point is None:
+                return []
+        elif self.start_point is None:
             if joystick_dir is None:
                 return []
 
         scores = []
         motion_start = self._motion_start_point()
+        observed_path_length = self._path_length_observed() if trajectory_cost_model else 0.0
         for label, pose_msg in self.candidates:
             if self.allowed_tag_ids:
                 try:
@@ -353,19 +504,28 @@ class AprilTagIntentInference:
                 float(pose_msg.pose.position.y),
                 float(pose_msg.pose.position.z),
             )
-            d_current_goal = self._goal_dist(scoring_current, goal)
-            score = -self.beta_distance * d_current_goal
-            if self.intent_score_model in ("trajectory_fusion", "trajectory", "motion", "approach"):
-                progress = 0.0
-                alignment = 0.0
-                if motion_start is not None:
-                    d_start_goal = self._goal_dist(motion_start, goal)
-                    progress = d_start_goal - d_current_goal
-                    alignment = self._motion_alignment(motion_start, scoring_current, goal)
-                elif joystick_dir is not None:
-                    alignment = self._joystick_goal_alignment(scoring_current, goal, joystick_dir)
-                score += self.beta_progress * progress
-                score += self.beta_user_alignment * alignment
+            if trajectory_cost_model:
+                if motion_start is None:
+                    continue
+                d_start_goal = self._goal_dist(motion_start, goal)
+                if d_start_goal < 1e-3:
+                    continue
+                d_current_goal = self._goal_dist(current, goal)
+                score = -self.beta_distance * (observed_path_length + d_current_goal) / d_start_goal
+            else:
+                d_current_goal = self._goal_dist(scoring_current, goal)
+                score = -self.beta_distance * d_current_goal
+                if trajectory_fusion_model:
+                    progress = 0.0
+                    alignment = 0.0
+                    if motion_start is not None:
+                        d_start_goal = self._goal_dist(motion_start, goal)
+                        progress = d_start_goal - d_current_goal
+                        alignment = self._motion_alignment(motion_start, scoring_current, goal)
+                    elif joystick_dir is not None:
+                        alignment = self._joystick_goal_alignment(scoring_current, goal, joystick_dir)
+                    score += self.beta_progress * progress
+                    score += self.beta_user_alignment * alignment
             scores.append((label, pose_msg, score))
         return scores
 
@@ -472,10 +632,10 @@ class AprilTagIntentInference:
             dist_msg = Float32MultiArray()
             dist_msg.layout.dim.append(MultiArrayDimension(label="objects", size=len(probs), stride=len(probs)))
             dist_msg.data = probs
-            self.pub_dist.publish(dist_msg)
             labels_msg = Int32MultiArray()
             labels_msg.data = [int(label) for label in labels if str(label).lstrip("-").isdigit()]
             self.pub_dist_labels.publish(labels_msg)
+            self.pub_dist.publish(dist_msg)
 
             top_idx = int(np.argmax(probs))
             top_label, top_pose, _ = casper_dist[top_idx]
@@ -486,6 +646,79 @@ class AprilTagIntentInference:
             self.pub_status.publish(String(data="casper_top_goal={} confidence={:.2f}".format(top_label, top_prob)))
             self.pub_prompt.publish(
                 String(data="CASPER top tag {} ({:.2f}). Press X when prompted to accept assistance.".format(top_label, top_prob))
+            )
+            return
+
+        if self._promptdp_score_model():
+            promptdp_dist = self._compute_promptdp_distribution()
+            if not promptdp_dist:
+                wait_reason = self.latest_promptdp_wait_reason
+                display_dist = self._compute_external_prediction_distribution(
+                    self.latest_promptdp_prediction,
+                    max_age_sec=self.promptdp_prediction_max_age_sec,
+                    require_confident=False,
+                    min_model_confidence=0.0,
+                    wait_attr="latest_promptdp_wait_reason",
+                )
+                self.latest_promptdp_wait_reason = wait_reason
+                if display_dist:
+                    display_labels = [label for label, _, _ in display_dist]
+                    display_probs = [float(prob) for _, _, prob in display_dist]
+                    display_total = max(sum(display_probs), 1e-9)
+                    display_probs = [prob / display_total for prob in display_probs]
+                    labels_msg = Int32MultiArray()
+                    labels_msg.data = [
+                        int(label)
+                        for label in display_labels
+                        if str(label).lstrip("-").isdigit()
+                    ]
+                    self.pub_dist_labels.publish(labels_msg)
+                    dist_msg = Float32MultiArray()
+                    dist_msg.layout.dim.append(
+                        MultiArrayDimension(
+                            label="objects",
+                            size=len(display_probs),
+                            stride=len(display_probs),
+                        )
+                    )
+                    dist_msg.data = display_probs
+                    self.pub_dist.publish(dist_msg)
+                else:
+                    self.pub_dist.publish(Float32MultiArray(data=[]))
+                self.pub_top.publish(String(data=""))
+                self.pub_top_prob.publish(Float32(data=0.0))
+                self.pub_status.publish(String(data="pomdp_waiting reason={}".format(self.latest_promptdp_wait_reason)))
+                self.pub_prompt.publish(
+                    String(
+                        data="POMDP intent inference is waiting: {}".format(
+                            self.latest_promptdp_wait_reason
+                        )
+                    )
+                )
+                return
+
+            labels = [label for label, _, _ in promptdp_dist]
+            probs = [float(prob) for _, _, prob in promptdp_dist]
+            total = max(sum(probs), 1e-9)
+            probs = [prob / total for prob in probs]
+
+            dist_msg = Float32MultiArray()
+            dist_msg.layout.dim.append(MultiArrayDimension(label="objects", size=len(probs), stride=len(probs)))
+            dist_msg.data = probs
+            labels_msg = Int32MultiArray()
+            labels_msg.data = [int(label) for label in labels if str(label).lstrip("-").isdigit()]
+            self.pub_dist_labels.publish(labels_msg)
+            self.pub_dist.publish(dist_msg)
+
+            top_idx = int(np.argmax(probs))
+            top_label, top_pose, _ = promptdp_dist[top_idx]
+            top_prob = probs[top_idx]
+            self.pub_top.publish(String(data=top_label))
+            self.pub_top_prob.publish(Float32(data=top_prob))
+            self.pub_toppose.publish(top_pose)
+            self.pub_status.publish(String(data="pomdp_top_goal={} confidence={:.2f}".format(top_label, top_prob)))
+            self.pub_prompt.publish(
+                String(data="POMDP top tag {} ({:.2f}). Press X when prompted to accept assistance.".format(top_label, top_prob))
             )
             return
 

@@ -8,9 +8,11 @@
   <arg name="launch_joystick" default="true"/>
   <arg name="launch_relaxed_ik" default="true"/>
   <arg name="launch_intent_viz" default="true"/>
+  <arg name="probability_display_smoothing_alpha" default="0.25"/>
   <arg name="setting_file_path" default="$(find relaxed_ik_ros1)/relaxed_ik_core/configs/settings.yaml"/>
   <arg name="joint_max_abs_vel" default="0.5"/>
   <arg name="selected_grasp_label_topic" default="/shared_autonomy/selected_grasp_label" />
+  <arg name="target_pose_token_topic" default="/shared_autonomy/selected_target_pose_token" />
   <arg name="tag_ids" default="[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]"/>
   <arg name="candidates_topic" default="/apriltag_grasp_registry/detections"/>
   <arg name="bridge_alternate_namespace_prefix" default=""/>
@@ -21,7 +23,9 @@
   <arg name="beta" default="2.0"/>
   <arg name="intent_score_model" default="distance_only"/>
   <arg name="beta_distance" default="$(arg beta)"/>
+  <arg name="beta_progress" default="$(arg beta_distance)"/>
   <arg name="beta_user_alignment" default="1.0"/>
+  <arg name="intent_distance_space" default="xy"/>
   <arg name="window_sec" default="1.2"/>
   <arg name="stationary_speed_mps" default="0.03"/>
   <arg name="reset_hold_sec" default="2.0"/>
@@ -60,11 +64,25 @@
   <arg name="joystick_event_cooldown_sec" default="0.35"/>
   <arg name="joystick_event_sample_delay_sec" default="0.0"/>
   <arg name="selection_lock_start_timeout_sec" default="1.0"/>
+  <arg name="casper_takeover_enabled" default="false"/>
+  <arg name="casper_prediction_topic" default="/casper_lite/prediction"/>
+  <arg name="casper_prediction_max_age_sec" default="8.0"/>
+  <arg name="casper_min_model_confidence" default="0.50"/>
+  <arg name="casper_require_confident" default="true"/>
+  <arg name="casper_takeover_phases" default="select_sandwich_item,select_sort_destination,select_breakfast_ingredient,select_breakfast_milk,select_lego_brick,select_lego_destination"/>
+  <arg name="pomdp_prediction_topic" default="/pomdp/prediction"/>
+  <arg name="pomdp_prediction_max_age_sec" default="1.0"/>
+  <arg name="pomdp_min_model_confidence" default="0.0"/>
+  <arg name="pomdp_require_confident" default="true"/>
   <arg name="breakfast_milk_pose_lift_z" default="0.05"/>
   <arg name="breakfast_milk_min_pregrasp_z" default="0.08"/>
   <arg name="breakfast_milk_min_grasp_z" default="-0.045"/>
   <arg name="breakfast_milk_pregrasp_ignore_orientation" default="true"/>
   <arg name="breakfast_milk_grasp_max_speed_mps" default="0.30"/>
+  <arg name="breakfast_grasp_position_tolerance_m" default="0.01"/>
+  <arg name="breakfast_grasp_orientation_tolerance_rad" default="0.25"/>
+  <arg name="breakfast_milk_grasp_position_tolerance_m" default="0.022"/>
+  <arg name="breakfast_milk_grasp_orientation_tolerance_rad" default="0.60"/>
   <arg name="registry_snapshot_yaml" default=""/>
   <arg name="registry_load_from_yaml" default="false"/>
   <arg name="confirm_button_index" default="2"/>
@@ -81,6 +99,13 @@
   <arg name="min_ee_z" default="0.02"/>
   <arg name="enable_teleop_z_limit" default="false"/>
   <arg name="teleop_min_ee_z" default="0.08"/>
+  <arg name="enable_pomdp_assist_velocity" default="false"/>
+  <arg name="pomdp_assist_action_topic" default="/pomdp/assisted_action_xyz"/>
+  <arg name="pomdp_assist_active_topic" default="/pomdp/assist_active"/>
+  <arg name="pomdp_assist_max_age_sec" default="0.35"/>
+  <arg name="pomdp_assist_horizon_sec" default="1.0"/>
+  <arg name="pomdp_assist_velocity_gain" default="1.0"/>
+  <arg name="pomdp_assist_max_linear_mps" default="0.008"/>
   <arg name="use_pregrasp_approach_hover" default="false"/>
   <arg name="pregrasp_approach_offset_z" default="0.12"/>
   <arg name="pregrasp_approach_min_z" default="0.16"/>
@@ -97,7 +122,7 @@
   <arg name="retarget_retreat_min_z" default="0.12"/>
   <arg name="retarget_retreat_move_sec" default="0.8"/>
   <arg name="pause_auto_pregrasp_on_manual_assist" default="false"/>
-  <arg name="manual_grasp_after_pregrasp" default="true"/>
+  <arg name="manual_grasp_after_pregrasp" default="false"/>
   <arg name="auto_visual_grasp_refine" default="false"/>
   <arg name="visual_refine_offset_topic" default="/visual_grasp_refine/offset"/>
   <arg name="visual_refine_allowed_categories" default="sandwich_bread,sandwich_filling"/>
@@ -108,6 +133,10 @@
   <arg name="visual_refine_max_xy_step_m" default="0.010"/>
   <arg name="visual_refine_max_total_xy_m" default="0.040"/>
   <arg name="visual_refine_speed_mps" default="0.040"/>
+  <arg name="visual_refine_grasp_from_current_xy" default="true"/>
+  <arg name="visual_refine_complete_on_stale" default="false"/>
+  <arg name="visual_refine_stale_completion_max_error_m" default="0.025"/>
+  <arg name="visual_refine_min_corrections_before_stale_complete" default="1"/>
   <arg name="launch_apriltag_visual_refine" default="false"/>
   <arg name="visual_refine_observed_namespace_prefix" default="/apriltag_candidates/tag_"/>
   <arg name="visual_refine_reference_detections_topic" default="$(arg candidates_topic)"/>
@@ -175,6 +204,13 @@
     <param name="required_control_mode" value="shared_autonomy" />
     <param name="enable_teleop_z_limit" value="$(arg enable_teleop_z_limit)" />
     <param name="teleop_min_ee_z" value="$(arg teleop_min_ee_z)" />
+    <param name="enable_pomdp_assist_velocity" value="$(arg enable_pomdp_assist_velocity)" />
+    <param name="pomdp_assist_action_topic" value="$(arg pomdp_assist_action_topic)" />
+    <param name="pomdp_assist_active_topic" value="$(arg pomdp_assist_active_topic)" />
+    <param name="pomdp_assist_max_age_sec" value="$(arg pomdp_assist_max_age_sec)" />
+    <param name="pomdp_assist_horizon_sec" value="$(arg pomdp_assist_horizon_sec)" />
+    <param name="pomdp_assist_velocity_gain" value="$(arg pomdp_assist_velocity_gain)" />
+    <param name="pomdp_assist_max_linear_mps" value="$(arg pomdp_assist_max_linear_mps)" />
   </node>
 
   <node pkg="tabletop_workspace_opt"
@@ -187,10 +223,20 @@
     <param name="candidates_topic" value="$(arg candidates_topic)"/>
     <param name="allowed_ids_topic" value="$(arg task_allowed_ids_topic)"/>
     <param name="selected_grasp_label_topic" value="$(arg selected_grasp_label_topic)"/>
+    <param name="casper_prediction_topic" value="$(arg casper_prediction_topic)"/>
+    <param name="casper_prediction_max_age_sec" value="$(arg casper_prediction_max_age_sec)"/>
+    <param name="casper_min_model_confidence" value="$(arg casper_min_model_confidence)"/>
+    <param name="casper_require_confident" value="$(arg casper_require_confident)"/>
+    <param name="pomdp_prediction_topic" value="$(arg pomdp_prediction_topic)"/>
+    <param name="pomdp_prediction_max_age_sec" value="$(arg pomdp_prediction_max_age_sec)"/>
+    <param name="pomdp_min_model_confidence" value="$(arg pomdp_min_model_confidence)"/>
+    <param name="pomdp_require_confident" value="$(arg pomdp_require_confident)"/>
     <param name="beta" value="$(arg beta)"/>
     <param name="intent_score_model" value="$(arg intent_score_model)"/>
     <param name="beta_distance" value="$(arg beta_distance)"/>
+    <param name="beta_progress" value="$(arg beta_progress)"/>
     <param name="beta_user_alignment" value="$(arg beta_user_alignment)"/>
+    <param name="intent_distance_space" value="$(arg intent_distance_space)"/>
     <param name="window_sec" value="$(arg window_sec)"/>
     <param name="stationary_speed_mps" value="$(arg stationary_speed_mps)"/>
     <param name="reset_hold_sec" value="$(arg reset_hold_sec)"/>
@@ -226,6 +272,7 @@
     <param name="output_grasp_topic" value="$(arg exec_grasp_topic)"/>
     <param name="prompt_topic" value="/apriltag_intent_inference/confirmation_prompt"/>
     <param name="selected_grasp_label_topic" value="$(arg selected_grasp_label_topic)"/>
+    <param name="target_pose_token_topic" value="$(arg target_pose_token_topic)"/>
     <param name="select_threshold" value="$(arg select_threshold)"/>
     <param name="lego_select_threshold" value="$(arg lego_select_threshold)"/>
     <param name="destination_select_threshold" value="$(arg destination_select_threshold)"/>
@@ -249,11 +296,21 @@
     <param name="joystick_event_cooldown_sec" value="$(arg joystick_event_cooldown_sec)"/>
     <param name="joystick_event_sample_delay_sec" value="$(arg joystick_event_sample_delay_sec)"/>
     <param name="selection_lock_start_timeout_sec" value="$(arg selection_lock_start_timeout_sec)"/>
+    <param name="casper_takeover_enabled" value="$(arg casper_takeover_enabled)"/>
+    <param name="casper_prediction_topic" value="$(arg casper_prediction_topic)"/>
+    <param name="casper_prediction_max_age_sec" value="$(arg casper_prediction_max_age_sec)"/>
+    <param name="casper_min_model_confidence" value="$(arg casper_min_model_confidence)"/>
+    <param name="casper_require_confident" value="$(arg casper_require_confident)"/>
+    <param name="casper_takeover_phases" value="$(arg casper_takeover_phases)"/>
     <param name="breakfast_milk_pose_lift_z" value="$(arg breakfast_milk_pose_lift_z)"/>
     <param name="breakfast_milk_min_pregrasp_z" value="$(arg breakfast_milk_min_pregrasp_z)"/>
     <param name="breakfast_milk_min_grasp_z" value="$(arg breakfast_milk_min_grasp_z)"/>
     <param name="breakfast_milk_pregrasp_ignore_orientation" value="$(arg breakfast_milk_pregrasp_ignore_orientation)"/>
     <param name="breakfast_milk_grasp_max_speed_mps" value="$(arg breakfast_milk_grasp_max_speed_mps)"/>
+    <param name="breakfast_grasp_position_tolerance_m" value="$(arg breakfast_grasp_position_tolerance_m)"/>
+    <param name="breakfast_grasp_orientation_tolerance_rad" value="$(arg breakfast_grasp_orientation_tolerance_rad)"/>
+    <param name="breakfast_milk_grasp_position_tolerance_m" value="$(arg breakfast_milk_grasp_position_tolerance_m)"/>
+    <param name="breakfast_milk_grasp_orientation_tolerance_rad" value="$(arg breakfast_milk_grasp_orientation_tolerance_rad)"/>
     <param name="task_phase_topic" value="/task_context/phase"/>
     <param name="snapshot_yaml" value="$(arg registry_snapshot_yaml)"/>
     <param name="load_snapshot_yaml" value="$(arg registry_load_from_yaml)"/>
@@ -303,6 +360,10 @@
     <param name="visual_refine_max_xy_step_m" value="$(arg visual_refine_max_xy_step_m)"/>
     <param name="visual_refine_max_total_xy_m" value="$(arg visual_refine_max_total_xy_m)"/>
     <param name="visual_refine_speed_mps" value="$(arg visual_refine_speed_mps)"/>
+    <param name="visual_refine_grasp_from_current_xy" value="$(arg visual_refine_grasp_from_current_xy)"/>
+    <param name="visual_refine_complete_on_stale" value="$(arg visual_refine_complete_on_stale)"/>
+    <param name="visual_refine_stale_completion_max_error_m" value="$(arg visual_refine_stale_completion_max_error_m)"/>
+    <param name="visual_refine_min_corrections_before_stale_complete" value="$(arg visual_refine_min_corrections_before_stale_complete)"/>
     <param name="use_goal_orientation" value="$(arg use_goal_orientation)"/>
     <param name="enable_min_ee_z" value="$(arg enable_min_ee_z)"/>
     <param name="min_ee_z" value="$(arg min_ee_z)"/>
@@ -316,6 +377,7 @@
     <param name="execution_state_topic" value="$(arg execution_state_topic)"/>
     <param name="task_phase_topic" value="/task_context/phase"/>
     <param name="selected_grasp_label_topic" value="$(arg selected_grasp_label_topic)"/>
+    <param name="target_pose_token_topic" value="$(arg target_pose_token_topic)"/>
     <param name="object_map_yaml" value="$(arg object_map_yaml)"/>
     <param name="required_control_mode" value="shared_autonomy"/>
     <param name="prompt_marker_topic" value="/apriltag_filtered_executor/prompt_marker"/>
@@ -400,6 +462,8 @@
     <param name="candidate_source" value="detections"/>
     <param name="det_topic" value="$(arg candidates_topic)"/>
     <param name="prob_topic" value="/apriltag_intent_inference/distribution"/>
+    <param name="prob_labels_topic" value="/apriltag_intent_inference/distribution_labels"/>
+    <param name="probability_smoothing_alpha" value="$(arg probability_display_smoothing_alpha)"/>
     <param name="top_goal_topic" value="/apriltag_intent_inference/top_goal"/>
     <param name="tracker_point_topic" value="/apriltag_intent_inference/current_tracker_point"/>
     <param name="top_pose_topic" value="/apriltag_intent_inference/top_pose"/>

@@ -68,6 +68,12 @@ class UserStudyTrialLogger:
             rospy.get_param("~selected_grasp_label_topic", "/shared_autonomy/selected_grasp_label")
         ).strip()
         self.casper_prediction_topic = str(rospy.get_param("~casper_prediction_topic", "/casper_lite/prediction")).strip()
+        self.promptdp_prediction_topic = str(
+            rospy.get_param(
+                "~pomdp_prediction_topic",
+                rospy.get_param("~promptdp_prediction_topic", "/pomdp/prediction"),
+            )
+        ).strip()
         self.apriltag_registry_status_topic = str(
             rospy.get_param("~apriltag_registry_status_topic", "/apriltag_grasp_registry/status")
         ).strip()
@@ -93,6 +99,7 @@ class UserStudyTrialLogger:
         self.max_distribution_snapshots = int(rospy.get_param("~max_distribution_snapshots", 120))
         self.distribution_snapshot_period_sec = float(rospy.get_param("~distribution_snapshot_period_sec", 0.5))
         self.max_casper_prediction_entries = int(rospy.get_param("~max_casper_prediction_entries", 120))
+        self.max_promptdp_prediction_entries = int(rospy.get_param("~max_promptdp_prediction_entries", 120))
         self.lock = threading.RLock()
         self.run_trial_counts = {}
 
@@ -111,6 +118,7 @@ class UserStudyTrialLogger:
         self.selected_grasp_label = ""
         self.execution_state = ""
         self.last_casper_prediction = {}
+        self.last_promptdp_prediction = {}
         self.apriltag_registry_status = ""
         self.lego_registry_status = ""
         self.current_candidate_labels = []
@@ -135,6 +143,7 @@ class UserStudyTrialLogger:
         rospy.Subscriber(self.execution_state_topic, String, self._execution_state_cb, queue_size=10)
         rospy.Subscriber(self.selected_grasp_label_topic, String, self._selected_grasp_label_cb, queue_size=10)
         rospy.Subscriber(self.casper_prediction_topic, String, self._casper_prediction_cb, queue_size=20)
+        rospy.Subscriber(self.promptdp_prediction_topic, String, self._promptdp_prediction_cb, queue_size=20)
         rospy.Subscriber(self.apriltag_registry_status_topic, String, self._apriltag_registry_status_cb, queue_size=10)
         rospy.Subscriber(self.lego_registry_status_topic, String, self._lego_registry_status_cb, queue_size=10)
         rospy.Subscriber(self.joy_topic, Joy, self._joy_cb, queue_size=50)
@@ -359,6 +368,9 @@ class UserStudyTrialLogger:
             "casper_predictions": [],
             "casper_prediction_count": 0,
             "casper_confident_count": 0,
+            "casper_self_consistency_confident_count": 0,
+            "casper_temporal_gate_blocked_count": 0,
+            "casper_temporal_stable_count": 0,
             "casper_intent_switch_count": 0,
             "casper_distinct_intents": [],
             "casper_mean_latency_sec": "",
@@ -366,6 +378,26 @@ class UserStudyTrialLogger:
             "casper_latest_confidence": 0.0,
             "casper_agreement_with_top_goal_count": 0,
             "casper_agreement_with_top_goal_rate": "",
+            "promptdp_predictions": [],
+            "promptdp_prediction_count": 0,
+            "promptdp_confident_count": 0,
+            "promptdp_intent_switch_count": 0,
+            "promptdp_distinct_intents": [],
+            "promptdp_mean_latency_sec": "",
+            "promptdp_latest_candidate_id": "",
+            "promptdp_latest_confidence": 0.0,
+            "promptdp_agreement_with_top_goal_count": 0,
+            "promptdp_agreement_with_top_goal_rate": "",
+            "pomdp_predictions": [],
+            "pomdp_prediction_count": 0,
+            "pomdp_confident_count": 0,
+            "pomdp_intent_switch_count": 0,
+            "pomdp_distinct_intents": [],
+            "pomdp_mean_latency_sec": "",
+            "pomdp_latest_candidate_id": "",
+            "pomdp_latest_confidence": 0.0,
+            "pomdp_agreement_with_top_goal_count": 0,
+            "pomdp_agreement_with_top_goal_rate": "",
             "joystick_effort": 0.0,
             "control_command_count": 0,
             "ee_path_length_m": 0.0,
@@ -397,6 +429,9 @@ class UserStudyTrialLogger:
             "_last_top_goal_label": "",
             "_last_casper_intent_id": "",
             "_casper_latency_sum": 0.0,
+            "_last_promptdp_intent_id": "",
+            "_promptdp_latency_sum": 0.0,
+            "_secondary_prediction_method": "",
             "_last_distribution_snapshot_at": None,
             "_teleop_entropy_weighted_sum": 0.0,
             "_teleop_entropy_time_sec": 0.0,
@@ -745,12 +780,21 @@ class UserStudyTrialLogger:
                 or 0.0
             )
             confident = bool(payload.get("confident", False))
+            self_consistency_confident = bool(payload.get("self_consistency_confident", confident))
+            temporal_enabled = bool(payload.get("temporal_stability_enabled", False))
+            temporal_reason = str(payload.get("confidence_gate_reason") or "").strip()
             top_goal_id = self._candidate_id_for_label(self.top_goal_label)
             agrees_with_top_goal = bool(intent_id and top_goal_id and intent_id == top_goal_id)
 
             self.current_trial["casper_prediction_count"] += 1
             if confident:
                 self.current_trial["casper_confident_count"] += 1
+            if self_consistency_confident:
+                self.current_trial["casper_self_consistency_confident_count"] += 1
+            if temporal_reason == "stable":
+                self.current_trial["casper_temporal_stable_count"] += 1
+            if temporal_enabled and self_consistency_confident and not confident:
+                self.current_trial["casper_temporal_gate_blocked_count"] += 1
             if latency > 0.0:
                 self.current_trial["_casper_latency_sum"] += latency
                 self.current_trial["casper_mean_latency_sec"] = (
@@ -782,6 +826,16 @@ class UserStudyTrialLogger:
                     "predicted_candidate_id": intent_id,
                     "model_confidence": confidence,
                     "confident": confident,
+                    "self_consistency_confident": self_consistency_confident,
+                    "self_consistency_agreement": payload.get("self_consistency_agreement"),
+                    "self_consistency_confidence": payload.get("self_consistency_confidence"),
+                    "temporal_stability_enabled": temporal_enabled,
+                    "temporal_stability_count": payload.get("temporal_stability_count"),
+                    "temporal_stability_window": payload.get("temporal_stability_window"),
+                    "temporal_stability_min_matches": payload.get("temporal_stability_min_matches"),
+                    "temporal_bypass_on_unanimous": payload.get("temporal_bypass_on_unanimous"),
+                    "temporal_bypass_confidence_threshold": payload.get("temporal_bypass_confidence_threshold"),
+                    "confidence_gate_reason": temporal_reason,
                     "latency_sec_total": latency,
                     "top_goal_candidate_id": top_goal_id,
                     "agrees_with_top_goal": agrees_with_top_goal,
@@ -789,6 +843,81 @@ class UserStudyTrialLogger:
                     "reason": self._casper_reason(payload),
                 },
                 self.max_casper_prediction_entries,
+            )
+
+    def _promptdp_prediction_cb(self, msg):
+        try:
+            payload = json.loads(str(msg.data))
+        except Exception as exc:
+            rospy.logwarn_throttle(5.0, "[user_study_trial_logger] bad promptdp prediction json: %s", exc)
+            return
+        now_sec = rospy.Time.now().to_sec()
+        with self.lock:
+            self.last_promptdp_prediction = payload if isinstance(payload, dict) else {}
+            if self.current_trial is None or not isinstance(payload, dict):
+                return
+            if payload.get("reset"):
+                return
+            intent_id = str(payload.get("predicted_candidate_id") or payload.get("intent_id") or "").strip()
+            confidence = float(payload.get("model_confidence") or payload.get("confidence") or 0.0)
+            latency = float(
+                payload.get("latency_sec_wall")
+                or payload.get("latency_sec_total")
+                or payload.get("latency_sec")
+                or 0.0
+            )
+            confident = bool(payload.get("confident", False))
+            method = str(payload.get("method") or "").strip().lower()
+            if method:
+                self.current_trial["_secondary_prediction_method"] = method
+            top_goal_id = self._candidate_id_for_label(self.top_goal_label)
+            agrees_with_top_goal = bool(intent_id and top_goal_id and intent_id == top_goal_id)
+
+            self.current_trial["promptdp_prediction_count"] += 1
+            if confident:
+                self.current_trial["promptdp_confident_count"] += 1
+            if latency > 0.0:
+                self.current_trial["_promptdp_latency_sum"] += latency
+                self.current_trial["promptdp_mean_latency_sec"] = (
+                    self.current_trial["_promptdp_latency_sum"]
+                    / max(1, self.current_trial["promptdp_prediction_count"])
+                )
+            if agrees_with_top_goal:
+                self.current_trial["promptdp_agreement_with_top_goal_count"] += 1
+            self.current_trial["promptdp_agreement_with_top_goal_rate"] = (
+                float(self.current_trial["promptdp_agreement_with_top_goal_count"])
+                / float(max(1, self.current_trial["promptdp_prediction_count"]))
+            )
+            previous_intent = str(self.current_trial.get("_last_promptdp_intent_id") or "").strip()
+            if previous_intent and intent_id and previous_intent != intent_id:
+                self.current_trial["promptdp_intent_switch_count"] += 1
+            if intent_id:
+                self.current_trial["_last_promptdp_intent_id"] = intent_id
+                distinct = self.current_trial["promptdp_distinct_intents"]
+                if intent_id not in distinct:
+                    distinct.append(intent_id)
+            self.current_trial["promptdp_latest_candidate_id"] = intent_id
+            self.current_trial["promptdp_latest_confidence"] = confidence
+
+            self._append_limited(
+                self.current_trial["promptdp_predictions"],
+                {
+                    "t_rel_sec": max(0.0, now_sec - self.current_trial["start_time_sec"]),
+                    "predicted_candidate_id": intent_id,
+                    "model_confidence": confidence,
+                    "confidence_margin": payload.get("confidence_margin"),
+                    "algorithm_version": str(payload.get("algorithm_version") or ""),
+                    "observation_model": str(payload.get("observation_model") or ""),
+                    "observation_mode": str(payload.get("observation_mode") or ""),
+                    "inference_frozen": bool(payload.get("inference_frozen", False)),
+                    "confident": confident,
+                    "latency_sec_total": latency,
+                    "top_goal_candidate_id": top_goal_id,
+                    "agrees_with_top_goal": agrees_with_top_goal,
+                    "policy_backend": str(payload.get("policy_backend") or ""),
+                    "assisted_action_xyz": payload.get("assisted_action_xyz") or [],
+                },
+                self.max_promptdp_prediction_entries,
             )
 
     def _apriltag_registry_status_cb(self, msg):
@@ -904,12 +1033,29 @@ class UserStudyTrialLogger:
             self.current_trial["avg_teleop_entropy"] = ""
 
         finished = dict(self.current_trial)
+        if str(finished.get("_secondary_prediction_method") or "") == "pomdp":
+            for suffix in (
+                "predictions",
+                "prediction_count",
+                "confident_count",
+                "intent_switch_count",
+                "distinct_intents",
+                "mean_latency_sec",
+                "latest_candidate_id",
+                "latest_confidence",
+                "agreement_with_top_goal_count",
+                "agreement_with_top_goal_rate",
+            ):
+                finished["pomdp_" + suffix] = finished.get("promptdp_" + suffix)
         finished.pop("_auto_started_at", None)
         finished.pop("_last_confirm_prompt_at", None)
         finished.pop("_last_ee_pose", None)
         finished.pop("_last_top_goal_label", None)
         finished.pop("_last_casper_intent_id", None)
         finished.pop("_casper_latency_sum", None)
+        finished.pop("_last_promptdp_intent_id", None)
+        finished.pop("_promptdp_latency_sum", None)
+        finished.pop("_secondary_prediction_method", None)
         finished.pop("_last_distribution_snapshot_at", None)
         finished.pop("_teleop_entropy_weighted_sum", None)
         finished.pop("_teleop_entropy_time_sec", None)
