@@ -10,8 +10,9 @@ import os
 import rospy
 import yaml
 from geometry_msgs.msg import PoseStamped
+from intera_core_msgs.msg import EndpointState
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, Float32, String
+from std_msgs.msg import Bool, Float32, Int32MultiArray, String
 
 
 def _parse_int_list_param(name, default):
@@ -253,6 +254,12 @@ class AprilTagIntentGraspBridge:
         self.pub_selected = rospy.Publisher(self.selected_grasp_label_topic, String, queue_size=1, latch=True)
         self.pub_study_event = rospy.Publisher(self.study_event_topic, String, queue_size=20)
         self.pub_selection_ready = rospy.Publisher(self.selection_ready_topic, Bool, queue_size=1, latch=True)
+        self.manual_pose_confirm = rospy.get_param("~manual_pose_confirm", False)
+        self.manual_endpoint = None
+        self.manual_allowed_ids = frozenset()
+        if self.manual_pose_confirm:
+            rospy.Subscriber("/robot/limb/right/endpoint_state", EndpointState, self._manual_endpoint_cb, queue_size=1)
+            rospy.Subscriber("/task_context/allowed_tag_ids", Int32MultiArray, self._manual_allowed_cb, queue_size=1)
 
         rospy.Subscriber(self.top_goal_topic, String, self._top_goal_cb, queue_size=1)
         rospy.Subscriber(self.top_probability_topic, Float32, self._top_prob_cb, queue_size=1)
@@ -260,6 +267,7 @@ class AprilTagIntentGraspBridge:
         rospy.Subscriber(self.pause_topic, Bool, self._pause_cb, queue_size=1)
         rospy.Subscriber(self.task_phase_topic, String, self._phase_cb, queue_size=10)
         rospy.Subscriber(self.execution_state_topic, String, self._execution_state_cb, queue_size=10)
+        rospy.Subscriber(self.study_event_topic, String, self._study_event_cb, queue_size=20)
         if self.casper_takeover_enabled:
             rospy.Subscriber(self.casper_prediction_topic, String, self._casper_prediction_cb, queue_size=10)
 
@@ -276,12 +284,65 @@ class AprilTagIntentGraspBridge:
         self.pub_selection_ready.publish(Bool(data=False))
         self._publish_status("waiting_for_intent_selection")
 
+    def _study_event_cb(self, msg):
+        try:
+            payload = json.loads(str(msg.data))
+        except Exception:
+            return
+        event_name = str(payload.get("event") or payload.get("name") or "").strip().lower()
+        if event_name not in (
+                "trial_start", "start_intent_trial", "end_intent_trial",
+                "context_changed", "confirm_cancel"):
+            return
+        self._clear_selection_lock()
+        self.ready_top_goal = None
+        self.ready_since = None
+        self.last_auto_selected_goal = None
+        self.last_joystick_input_time = None
+        self.joystick_input_rearmed = False
+        self._clear_joystick_event(reset_hold=True)
+        self._clear_pending_start()
+        self.pub_selection_ready.publish(Bool(data=False))
+        self._publish_selected_label("")
+        self._publish_status("intent_trial_reset={}".format(event_name))
+
     def _publish_selected_label(self, label):
         label = str(label).strip()
         if self.last_published_selected_label == label:
             return
         self.last_published_selected_label = label
         self.pub_selected.publish(String(data=label))
+
+    def _manual_endpoint_cb(self, msg):
+        self.manual_endpoint = (rospy.Time.now(), msg)
+
+    def _manual_allowed_cb(self, msg):
+        self.manual_allowed_ids = frozenset(msg.data)
+
+    def _manual_pose_match(self, now):
+        sample = self.manual_endpoint
+        if sample is None or (now - sample[0]).to_sec() > 0.25:
+            return None
+        endpoint = sample[1]
+        matches = []
+        for tag_id in self.manual_allowed_ids:
+            poses = self._prepare_selected_poses(tag_id, self._resolve_poses(tag_id))
+            if not poses or poses.get("pregrasp") is None or poses.get("grasp") is None:
+                continue
+            target = poses["pregrasp"]
+            if target.header.frame_id != "base" or endpoint.header.frame_id not in ("", "base"):
+                continue
+            cur, goal = endpoint.pose, target.pose
+            distance = math.dist((cur.position.x, cur.position.y, cur.position.z),
+                                 (goal.position.x, goal.position.y, goal.position.z))
+            a = (cur.orientation.x, cur.orientation.y, cur.orientation.z, cur.orientation.w)
+            b = (goal.orientation.x, goal.orientation.y, goal.orientation.z, goal.orientation.w)
+            norm = math.sqrt(sum(v*v for v in a) * sum(v*v for v in b))
+            if distance <= 0.015 and norm > 1e-6:
+                cosine = abs(sum(x*y for x, y in zip(a, b))) / norm
+                if 2.0 * math.acos(min(1.0, cosine)) <= 0.25:
+                    matches.append((tag_id, poses))
+        return matches[0] if len(matches) == 1 else None
 
     def _clear_selection_lock(self):
         self.selection_locked_tag_id = None
@@ -908,6 +969,7 @@ class AprilTagIntentGraspBridge:
             stage="selection",
             tag_id=tag_id,
             probability=self.top_prob,
+            selection_trigger=trigger,
         )
         return False
 
@@ -1017,6 +1079,7 @@ class AprilTagIntentGraspBridge:
             stage="selection",
             tag_id=tag_id,
             probability=self.top_prob,
+            selection_trigger=trigger,
         )
         if trigger in ("joystick_event", "joystick_retarget"):
             self.last_joystick_select_time = rospy.Time.now()
@@ -1198,6 +1261,32 @@ class AprilTagIntentGraspBridge:
             handled = self._handle_casper_takeover_prompt(casper_tag_id, casper_poses)
             if handled:
                 self.prev_buttons = _consume_edge_state(self.latest_buttons)
+            return
+
+        if (self.manual_pose_confirm and self._selection_unlocked()
+                and self.current_phase == "select_sort_destination"
+                and self.manual_allowed_ids == {9}):
+            poses = self._prepare_selected_poses(9, self._resolve_poses(9))
+            ready = bool(poses and poses.get("pregrasp") is not None and poses.get("grasp") is not None)
+            self.pub_prompt.publish(String(data="Press X to move to the tray." if ready else "Tray pose is unavailable."))
+            if self._pressed_edge(self.confirm_button_index):
+                self.prev_buttons = _consume_edge_state(self.latest_buttons)
+                if ready:
+                    self._load_selected_target(9, poses, "fixed_tray")
+            return
+
+        if (self.manual_pose_confirm and self._selection_unlocked()
+                and self.current_phase in ("select_breakfast_ingredient", "select_breakfast_milk")
+                and (self.top_goal is None or self.top_prob < self._active_select_threshold())):
+            match = self._manual_pose_match(now)
+            self.pub_selection_ready.publish(Bool(data=match is not None))
+            self.pub_prompt.publish(String(data=(
+                "Press X to confirm the aligned object." if match else "Align the gripper with an object."
+            )))
+            if self._pressed_edge(self.confirm_button_index):
+                self.prev_buttons = _consume_edge_state(self.latest_buttons)
+                if match:
+                    self._load_selected_target(*match, trigger="manual_alignment")
             return
 
         if self.top_goal is None:

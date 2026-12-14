@@ -71,6 +71,12 @@ class JointVelController(object):
         self.safety_event_cooldown_sec = float(
             rospy.get_param("~safety_event_cooldown_sec", 1.0)
         )
+        self.teleop_resync_quiet_sec = max(
+            0.0, float(rospy.get_param("~teleop_resync_quiet_sec", 0.25))
+        )
+        self.startup_reset_count = max(
+            1, int(rospy.get_param("~startup_reset_count", 5))
+        )
 
         # -------- Enable & interfaces --------
         rospy.loginfo("Initializing Sawyer…")
@@ -96,6 +102,9 @@ class JointVelController(object):
         self.autonomy_reference = None
         self.safety_latched = False
         self.last_safety_event_time = 0.0
+        self.teleop_resync_until = 0.0
+        self.startup_resets_remaining = self.startup_reset_count
+        self.startup_accept_after = float("inf")
 
         # -------- Subscriber & loop --------
         self.sub = rospy.Subscriber(self.ik_topic, JointState, self._target_cb, queue_size=1)
@@ -108,10 +117,35 @@ class JointVelController(object):
         self.relaxed_ik_reset_pub = rospy.Publisher(
             self.relaxed_ik_reset_topic, JointState, queue_size=1
         )
+        self.startup_reset_timer = rospy.Timer(
+            rospy.Duration(0.1), self._startup_reset_cb
+        )
         self.dt_nom = 1.0 / self.rate_hz
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         rospy.loginfo("Single-target PD velocity controller running at %.1f Hz", self.rate_hz)
+
+    def _publish_current_joint_reset(self):
+        current = self.limb.joint_angles()
+        reset_msg = JointState()
+        reset_msg.header.stamp = rospy.Time.now()
+        reset_msg.name = list(self.joint_names)
+        reset_msg.position = [float(current[joint]) for joint in self.joint_names]
+        self.relaxed_ik_reset_pub.publish(reset_msg)
+
+    def _startup_reset_cb(self, _event):
+        if self.startup_resets_remaining <= 0:
+            self.startup_reset_timer.shutdown()
+            return
+        if self.relaxed_ik_reset_pub.get_num_connections() <= 0:
+            return
+        self._publish_current_joint_reset()
+        self.startup_resets_remaining -= 1
+        if self.startup_resets_remaining <= 0:
+            self.startup_accept_after = time.time() + 0.2
+            rospy.loginfo(
+                "[joint_velocity_controller] RelaxedIK synchronized to current joints"
+            )
 
     def _load_joint_limits(self):
         limits = dict(FALLBACK_JOINT_LIMITS)
@@ -191,22 +225,29 @@ class JointVelController(object):
         return normalized, "", {"max_delta_rad": max_delta, "l2_delta_rad": l2_delta}
 
     def _reject_target(self, reason, details):
+        autonomous_reject = self.execution_state in AUTONOMOUS_STATES
         with self.lock:
             self.active = False
-            self.safety_latched = True
+            # A discontinuous solution during autonomous execution must abort
+            # and remain latched. During startup or teleoperation, dropping the
+            # target and reseeding RelaxedIK is sufficient and keeps teleop usable.
+            self.safety_latched = autonomous_reject
             self.prev_t = None
             self.settle_start = None
             self.prev_v_cmd = {j: 0.0 for j in self.joint_names}
         self._send_zero_vel()
-        current = self.limb.joint_angles()
-        reset_msg = JointState()
-        reset_msg.header.stamp = rospy.Time.now()
-        reset_msg.name = list(self.joint_names)
-        reset_msg.position = [float(current[joint]) for joint in self.joint_names]
-        self.relaxed_ik_reset_pub.publish(reset_msg)
+        self._publish_current_joint_reset()
         now = time.time()
+        if not autonomous_reject:
+            # Let RelaxedIK consume its joint reset and the joystick's current
+            # Cartesian pose re-anchor before validating another solver output.
+            # Without this quiet window, stale solutions trigger an endless
+            # reject/reset loop and teleoperation cannot recover.
+            self.teleop_resync_until = now + self.teleop_resync_quiet_sec
+        event_name = "ik_safety_reject" if autonomous_reject else "ik_target_resync"
         payload = {
-            "event": "ik_safety_reject",
+            "event": event_name,
+            "latched": autonomous_reject,
             "node": rospy.get_name(),
             "stamp": rospy.Time.now().to_sec(),
             "reason": str(reason),
@@ -215,11 +256,18 @@ class JointVelController(object):
         payload.update(details)
         encoded = json.dumps(payload, sort_keys=True)
         self.safety_status_pub.publish(String(data=encoded))
-        rospy.logerr_throttle(
-            max(0.1, self.safety_event_cooldown_sec),
-            "[joint_velocity_controller] rejected unsafe IK target: %s",
-            encoded,
-        )
+        if autonomous_reject:
+            rospy.logerr_throttle(
+                max(0.1, self.safety_event_cooldown_sec),
+                "[joint_velocity_controller] rejected unsafe IK target: %s",
+                encoded,
+            )
+        else:
+            rospy.logwarn_throttle(
+                max(0.1, self.safety_event_cooldown_sec),
+                "[joint_velocity_controller] dropped IK target and resynchronized: %s",
+                encoded,
+            )
         if now - self.last_safety_event_time >= self.safety_event_cooldown_sec:
             self.study_event_pub.publish(String(data=encoded))
             self.last_safety_event_time = now
@@ -227,6 +275,10 @@ class JointVelController(object):
     def _target_cb(self, msg: JointState):
         """New target: reset PD memory so derivative starts at 0 (no kick)."""
         if self.paused:
+            return
+        if self.startup_resets_remaining > 0 or time.time() < self.startup_accept_after:
+            return
+        if time.time() < self.teleop_resync_until:
             return
         if self.safety_latched:
             self._send_zero_vel()

@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+from datetime import datetime
 import glob
 import json
 import os
@@ -217,6 +218,104 @@ def _load_trials(path):
                 raise ValueError("line {} is not valid json: {}".format(line_no, exc))
             trials.append(payload)
     return trials
+
+
+def _load_prediction_rows(path):
+    if not path:
+        return []
+    return _load_trials(path)
+
+
+def _prediction_timestamp_sec(row):
+    value = str(row.get("timestamp") or "").strip()
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except Exception:
+        return None
+
+
+def _enrich_pomdp_predictions(trials, prediction_rows):
+    timed_rows = []
+    for row in prediction_rows:
+        stamp_sec = _prediction_timestamp_sec(row)
+        if stamp_sec is not None:
+            timed_rows.append((stamp_sec, row))
+    timed_rows.sort(key=lambda item: item[0])
+
+    for trial in trials:
+        start_sec = _float_or_none(trial.get("start_time_sec"))
+        duration_sec = _float_or_none(trial.get("duration_sec"))
+        if start_sec is None or duration_sec is None:
+            continue
+        end_sec = start_sec + max(0.0, duration_sec)
+        predictions = []
+        for stamp_sec, payload in timed_rows:
+            if stamp_sec < start_sec:
+                continue
+            if stamp_sec > end_sec:
+                break
+            qmdp = payload.get("qmdp_assistance") or {}
+            predictions.append(
+                {
+                    "t_rel_sec": max(0.0, stamp_sec - start_sec),
+                    "predicted_candidate_id": str(
+                        payload.get("predicted_candidate_id") or ""
+                    ).strip(),
+                    "model_confidence": _float_or_none(
+                        payload.get("model_confidence"), default=0.0
+                    ),
+                    "confidence_margin": _float_or_none(
+                        payload.get("confidence_margin"), default=0.0
+                    ),
+                    "algorithm_version": str(
+                        payload.get("algorithm_version") or ""
+                    ),
+                    "observation_model": str(
+                        payload.get("observation_model") or ""
+                    ),
+                    "observation_mode": str(
+                        payload.get("observation_mode") or ""
+                    ),
+                    "inference_frozen": bool(
+                        payload.get("inference_frozen", False)
+                    ),
+                    "confident": bool(payload.get("confident", False)),
+                    "latency_sec_total": _float_or_none(
+                        payload.get("latency_sec_total"), default=0.0
+                    ),
+                    "top_goal_candidate_id": str(
+                        payload.get("top_goal_candidate_id") or ""
+                    ).strip(),
+                    "agrees_with_top_goal": bool(
+                        payload.get("agrees_with_online", False)
+                    ),
+                    "policy_backend": str(
+                        qmdp.get("selected_backend") or ""
+                    ),
+                    "assisted_action_xyz": payload.get(
+                        "assisted_action_xyz"
+                    )
+                    or [],
+                }
+            )
+        if not predictions:
+            continue
+        trial["promptdp_predictions"] = predictions
+        trial["promptdp_prediction_count"] = len(predictions)
+        trial["promptdp_confident_count"] = sum(
+            bool(item.get("confident")) for item in predictions
+        )
+        trial["promptdp_intent_switch_count"] = _intent_switch_count(
+            predictions
+        )
+        trial["promptdp_distinct_intents"] = _distinct_intents(predictions)
+        latest = predictions[-1]
+        trial["promptdp_latest_candidate_id"] = _predicted_id(latest)
+        trial["promptdp_latest_confidence"] = latest.get(
+            "model_confidence", 0.0
+        )
 
 
 def _stringify(value):
@@ -635,8 +734,18 @@ def _include_in_analysis(trial):
     return True
 
 
-def export_trials(input_path, output_path, include_all=False, object_map_yaml=""):
+def export_trials(
+    input_path,
+    output_path,
+    include_all=False,
+    object_map_yaml="",
+    pomdp_jsonl="",
+):
     trials = _load_trials(input_path)
+    if pomdp_jsonl:
+        _enrich_pomdp_predictions(
+            trials, _load_prediction_rows(pomdp_jsonl)
+        )
     if not include_all:
         trials = [trial for trial in trials if _include_in_analysis(trial)]
     label_to_candidate_id = _load_label_to_candidate_id(object_map_yaml or _default_object_map_path())
@@ -680,6 +789,14 @@ def main():
         default=_default_object_map_path(),
         help="Object map YAML used to convert completion labels to candidate ids.",
     )
+    parser.add_argument(
+        "--pomdp-jsonl",
+        default="",
+        help=(
+            "Optional complete pomdp_predictions_*.jsonl stream. When set, "
+            "it replaces capped per-trial prediction summaries."
+        ),
+    )
     args = parser.parse_args()
 
     input_path = args.path or _latest_trial_log(os.path.expanduser(args.log_dir))
@@ -697,6 +814,7 @@ def main():
             output_path,
             include_all=args.include_all,
             object_map_yaml=os.path.expanduser(args.object_map_yaml),
+            pomdp_jsonl=os.path.expanduser(args.pomdp_jsonl),
         )
     except Exception as exc:
         print("Failed to export analysis CSV: {}".format(exc), file=sys.stderr)

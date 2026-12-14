@@ -131,6 +131,51 @@ def _make_mapper_from_points(points, width, height, margin_px):
     return map_xy
 
 
+def _workspace_bounds(row):
+    bounds = row.get("semantic_workspace_bounds") or {}
+    try:
+        x_min = float(bounds.get("x_min"))
+        x_max = float(bounds.get("x_max"))
+        y_min = float(bounds.get("y_min"))
+        y_max = float(bounds.get("y_max"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if x_max <= x_min or y_max <= y_min:
+        return None
+    return np.array([x_min, y_min], dtype=np.float64), np.array([x_max, y_max], dtype=np.float64)
+
+
+def _make_mapper_from_bounds(lo, hi, width, height, margin_px):
+    span = np.maximum(np.asarray(hi) - np.asarray(lo), 1e-3)
+    drawable_w = max(1.0, float(width - 2 * margin_px))
+    drawable_h = max(1.0, float(height - 2 * margin_px))
+
+    def map_xy(xy):
+        xy = np.array(xy, dtype=np.float64)
+        u = float(margin_px) + ((xy[0] - lo[0]) / span[0]) * drawable_w
+        v = float(height - margin_px) - ((xy[1] - lo[1]) / span[1]) * drawable_h
+        return int(round(np.clip(u, 0, width - 1))), int(round(np.clip(v, 0, height - 1)))
+
+    return map_xy
+
+
+def _candidate_sort_key(candidate):
+    candidate_id = str(candidate.get("candidate_id") or candidate.get("label") or "").strip()
+    try:
+        return (0, int(candidate_id))
+    except ValueError:
+        return (1, candidate_id)
+
+
+def _candidate_color(candidate):
+    candidate_id = str(candidate.get("candidate_id") or candidate.get("label") or "").strip()
+    try:
+        color_index = int(candidate_id)
+    except ValueError:
+        color_index = sum(bytearray(candidate_id.encode("utf-8")))
+    return PALETTE[color_index % len(PALETTE)]
+
+
 def _label_for_candidate(candidate):
     candidate_id = str(candidate.get("candidate_id") or candidate.get("label") or "").strip()
     object_name = str(candidate.get("object_name") or "").strip()
@@ -175,16 +220,9 @@ def _draw_label(image, text, xy, color):
 
 
 def _candidate_region_radius(candidate, default_px=26):
-    rel = candidate.get("relative_to_gripper") or {}
     category = str(candidate.get("category") or "").strip().lower()
     if category == "destination":
         return int(default_px * 1.35)
-    try:
-        distance = float(rel.get("distance_xy_m"))
-        if distance < 0.06:
-            return int(default_px * 1.15)
-    except Exception:
-        pass
     return int(default_px)
 
 
@@ -201,13 +239,25 @@ def _draw_candidate_region(image, uv, color, radius_px, mode):
     cv2.addWeighted(overlay, 0.28, image, 0.72, 0, dst=image)
 
 
-def render_semantic_map(row, output_dir, size_px=512, margin_px=48, label_mode="id", region_mode="ellipse"):
+def render_semantic_map(
+    row,
+    output_dir,
+    size_px=512,
+    margin_px=48,
+    label_mode="id",
+    region_mode="ellipse",
+    draw_trajectory=True,
+):
     points = _collect_xy(row)
     if not points:
         return None
     size_px = int(max(256, size_px))
     image = np.full((size_px, size_px, 3), 242, dtype=np.uint8)
-    mapper = _make_mapper_from_points(points, size_px, size_px, margin_px)
+    bounds = _workspace_bounds(row)
+    if bounds is None:
+        mapper = _make_mapper_from_points(points, size_px, size_px, margin_px)
+    else:
+        mapper = _make_mapper_from_bounds(bounds[0], bounds[1], size_px, size_px, margin_px)
     if mapper is None:
         return None
 
@@ -224,41 +274,38 @@ def render_semantic_map(row, output_dir, size_px=512, margin_px=48, label_mode="
     )
 
     traj_uv = []
-    for sample in row.get("trajectory_history") or []:
-        xy = _xy_from(sample)
-        if xy is not None:
-            traj_uv.append(mapper(xy))
-    for p0, p1 in zip(traj_uv, traj_uv[1:]):
-        if abs(p0[0] - p1[0]) + abs(p0[1] - p1[1]) < 2:
-            continue
-        cv2.arrowedLine(image, p0, p1, (60, 60, 60), 2, cv2.LINE_AA, tipLength=0.28)
-    if traj_uv:
-        cv2.circle(image, traj_uv[0], 6, (90, 90, 90), 1, cv2.LINE_AA)
-        cv2.circle(image, traj_uv[-1], 13, (0, 0, 220), 2, cv2.LINE_AA)
-        cv2.putText(
-            image,
-            "G",
-            (min(size_px - 80, traj_uv[-1][0] + 9), max(42, traj_uv[-1][1] - 9)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.58,
-            (0, 0, 180),
-            2,
-            cv2.LINE_AA,
-        )
+    if draw_trajectory:
+        for sample in row.get("trajectory_history") or []:
+            xy = _xy_from(sample)
+            if xy is not None:
+                traj_uv.append(mapper(xy))
+        for p0, p1 in zip(traj_uv, traj_uv[1:]):
+            if abs(p0[0] - p1[0]) + abs(p0[1] - p1[1]) < 2:
+                continue
+            cv2.arrowedLine(image, p0, p1, (0, 145, 0), 2, cv2.LINE_AA, tipLength=0.28)
+        if traj_uv:
+            cv2.circle(image, traj_uv[0], 6, (90, 90, 90), 1, cv2.LINE_AA)
+            cv2.circle(image, traj_uv[-1], 13, (0, 0, 220), 2, cv2.LINE_AA)
+            cv2.putText(
+                image,
+                "G",
+                (min(size_px - 80, traj_uv[-1][0] + 9), max(42, traj_uv[-1][1] - 9)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.58,
+                (0, 0, 180),
+                2,
+                cv2.LINE_AA,
+            )
 
     top_goal_label = str(row.get("top_goal_label") or row.get("top_goal") or "").strip()
     selected_candidate_id = str(row.get("selected_candidate_id") or "").strip()
-    candidates = list(row.get("candidates") or [])
-    candidates.sort(
-        key=lambda candidate: int((candidate.get("relative_to_gripper") or {}).get("rank_by_distance", 999999)),
-        reverse=True,
-    )
-    for idx, candidate in enumerate(candidates):
+    candidates = sorted(list(row.get("candidates") or []), key=_candidate_sort_key)
+    for candidate in candidates:
         xy = _xy_from(candidate.get("position") or candidate)
         if xy is None:
             continue
         candidate_id = str(candidate.get("candidate_id") or "").strip()
-        color = PALETTE[idx % len(PALETTE)]
+        color = _candidate_color(candidate)
         uv = mapper(xy)
         _draw_candidate_region(image, uv, color, _candidate_region_radius(candidate), region_mode)
         radius = 18 if candidate_id and candidate_id in (top_goal_label, selected_candidate_id) else 14
@@ -277,7 +324,7 @@ def render_semantic_map(row, output_dir, size_px=512, margin_px=48, label_mode="
     return out_path
 
 
-def render_row(row, output_dir, margin_px=28, label_mode="none", draw_candidates=False):
+def render_row(row, output_dir, margin_px=28, label_mode="none", draw_candidates=False, draw_trajectory=True):
     image_path = str(row.get("image_path") or "").strip()
     if not image_path or not os.path.exists(image_path):
         return None
@@ -291,12 +338,12 @@ def render_row(row, output_dir, margin_px=28, label_mode="none", draw_candidates
 
     overlay = image.copy()
     if draw_candidates:
-        for idx, candidate in enumerate(row.get("candidates") or []):
+        for candidate in sorted(row.get("candidates") or [], key=_candidate_sort_key):
             direct_uv = _uv_from(candidate)
             xy = _xy_from(candidate.get("position") or candidate)
             if direct_uv is None and xy is None:
                 continue
-            color = PALETTE[idx % len(PALETTE)]
+            color = _candidate_color(candidate)
             if direct_uv is not None:
                 uv = (
                     int(round(np.clip(direct_uv[0], 0, width - 1))),
@@ -309,27 +356,28 @@ def render_row(row, output_dir, margin_px=28, label_mode="none", draw_candidates
             _draw_label(overlay, _candidate_display_label(candidate, label_mode), (uv[0] + 10, uv[1]), color)
 
     traj_uv = []
-    for sample in row.get("trajectory_history") or []:
-        xy = _xy_from(sample)
-        if xy is not None:
-            traj_uv.append(mapper(xy))
-    for p0, p1 in zip(traj_uv, traj_uv[1:]):
-        if abs(p0[0] - p1[0]) + abs(p0[1] - p1[1]) < 3:
-            continue
-        cv2.arrowedLine(overlay, p0, p1, (255, 255, 255), 2, cv2.LINE_AA, tipLength=0.25)
-    if traj_uv:
-        cv2.circle(overlay, traj_uv[0], 7, (255, 255, 255), 1, cv2.LINE_AA)
-        cv2.circle(overlay, traj_uv[-1], 11, (0, 0, 255), 2, cv2.LINE_AA)
-        cv2.putText(
-            overlay,
-            "G",
-            (min(width - 100, traj_uv[-1][0] + 8), max(14, traj_uv[-1][1] - 8)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.58,
-            (0, 0, 255),
-            2,
-            cv2.LINE_AA,
-        )
+    if draw_trajectory:
+        for sample in row.get("trajectory_history") or []:
+            xy = _xy_from(sample)
+            if xy is not None:
+                traj_uv.append(mapper(xy))
+        for p0, p1 in zip(traj_uv, traj_uv[1:]):
+            if abs(p0[0] - p1[0]) + abs(p0[1] - p1[1]) < 3:
+                continue
+            cv2.arrowedLine(overlay, p0, p1, (255, 255, 255), 2, cv2.LINE_AA, tipLength=0.25)
+        if traj_uv:
+            cv2.circle(overlay, traj_uv[0], 7, (255, 255, 255), 1, cv2.LINE_AA)
+            cv2.circle(overlay, traj_uv[-1], 11, (0, 0, 255), 2, cv2.LINE_AA)
+            cv2.putText(
+                overlay,
+                "G",
+                (min(width - 100, traj_uv[-1][0] + 8), max(14, traj_uv[-1][1] - 8)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.58,
+                (0, 0, 255),
+                2,
+                cv2.LINE_AA,
+            )
 
     alpha = 0.82
     image = cv2.addWeighted(overlay, alpha, image, 1.0 - alpha, 0)
@@ -363,6 +411,11 @@ def main():
         "--wrist-candidate-marks",
         action="store_true",
         help="Draw candidate marks on the original wrist-camera image. Default: only gripper/trajectory cues.",
+    )
+    parser.add_argument(
+        "--no-trajectory-prompt",
+        action="store_true",
+        help="Do not draw gripper trajectory arrows or the red G marker in rendered prompt images.",
     )
     parser.add_argument("--semantic-map", action="store_true", help="Also render a lightweight top-down semantic map.")
     parser.add_argument("--semantic-map-size", type=int, default=512, help="Semantic map image size in pixels.")
@@ -398,6 +451,7 @@ def main():
             margin_px=args.margin_px,
             label_mode=args.label_mode,
             draw_candidates=args.wrist_candidate_marks,
+            draw_trajectory=not args.no_trajectory_prompt,
         )
         if rendered_path:
             next_row["original_image_path"] = original_image_path
@@ -405,8 +459,8 @@ def main():
             next_row["visual_prompting"] = {
                 "type": "casper_lite_overlay",
                 "candidate_marks": bool(args.wrist_candidate_marks),
-                "gripper_end_marker": True,
-                "trajectory_arrows": True,
+                "gripper_end_marker": not args.no_trajectory_prompt,
+                "trajectory_arrows": not args.no_trajectory_prompt,
                 "projection": "table_xy_affine_to_image",
                 "uses_center_uv_when_available": True,
             }
@@ -418,6 +472,7 @@ def main():
                 size_px=args.semantic_map_size,
                 label_mode=args.semantic_label_mode,
                 region_mode=args.semantic_region_mode,
+                draw_trajectory=not args.no_trajectory_prompt,
             )
             if semantic_map_path:
                 next_row["semantic_map_path"] = semantic_map_path

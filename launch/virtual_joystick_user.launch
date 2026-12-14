@@ -1,0 +1,26 @@
+<launch>
+  <!-- Run alongside user_study.launch; choose one candidate-specific pregrasp topic. -->
+  <arg name="target_candidate_id" />
+  <arg name="target_pose_topic"
+       default="$(eval '/apriltag_candidates/tag_' + arg('target_candidate_id') + '/pregrasp_pose')" />
+  <arg name="joy_topic" default="joy" />
+  <arg name="commit_delay_sec" default="1.8" />
+  <arg name="pregrasp_confirm_delay_sec" default="2.32" />
+  <arg name="adjustment_sec" default="0.6" />
+  <arg name="adjust_axis_x" default="0.20" />
+  <arg name="adjust_axis_y" default="0.0" />
+
+  <node pkg="tabletop_workspace_opt"
+        type="virtual_joystick_user_node.py"
+        name="virtual_joystick_user"
+        output="screen">
+    <param name="target_candidate_id" value="$(arg target_candidate_id)" />
+    <param name="target_pose_topic" value="$(arg target_pose_topic)" />
+    <param name="joy_topic" value="$(arg joy_topic)" />
+    <param name="commit_delay_sec" value="$(arg commit_delay_sec)" />
+    <param name="pregrasp_confirm_delay_sec" value="$(arg pregrasp_confirm_delay_sec)" />
+    <param name="adjustment_sec" value="$(arg adjustment_sec)" />
+    <param name="adjust_axis_x" value="$(arg adjust_axis_x)" />
+    <param name="adjust_axis_y" value="$(arg adjust_axis_y)" />
+  </node>
+</launch>

@@ -1,0 +1,18 @@
+tasks:
+  make_breakfast:
+    display_name: Breakfast Pick and Place
+    description: Pick up the requested item and place it on the tagged tray.
+    completion_reset_command: ""
+    repeat_after_completion: true
+    steps:
+      - id: select_breakfast_ingredient
+        title: Pick up the requested item
+        command: select_breakfast_ingredient
+        allowed_tag_ids: [3, 4, 5]
+        completion_labels: [side_grasp_cereal_box_1, side_grasp_cereal_box_2, side_grasp_chocolate_can]
+      - id: select_sort_destination
+        title: Place the item on the tray
+        command: select_sort_destination
+        allowed_tag_ids: [9]
+        success_event: release_complete
+        completion_labels: [plate_destination]

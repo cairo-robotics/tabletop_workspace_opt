@@ -30,19 +30,28 @@
   <arg name="casper_online_predict_command" default="python3 $(find tabletop_workspace_opt)/scripts/casper_lite_vlm_predict_one.py --provider openai --model gpt-4o-mini --image-detail low"/>
   <arg name="casper_online_timeout_sec" default="12.0"/>
   <arg name="casper_online_min_trigger_interval_sec" default="2.0"/>
+  <arg name="casper_online_queue_latest_when_busy" default="false"/>
   <arg name="casper_online_min_displacement_m" default="0.05"/>
   <arg name="casper_online_self_consistency_k" default="1"/>
   <arg name="casper_online_agreement_threshold" default="1"/>
+  <arg name="casper_online_early_stop_on_agreement" default="false"/>
   <arg name="casper_online_confidence_threshold" default="0.0"/>
+  <arg name="casper_online_temporal_stability_enabled" default="false"/>
+  <arg name="casper_online_temporal_stability_window" default="1"/>
+  <arg name="casper_online_temporal_stability_min_matches" default="1"/>
+  <arg name="casper_online_temporal_bypass_on_unanimous" default="true"/>
+  <arg name="casper_online_temporal_bypass_confidence_threshold" default="0.95"/>
   <arg name="casper_prompt_style" default="simple_with_distances"/>
   <arg name="casper_prompt_geometry_mode" default="relative_only"/>
   <arg name="casper_image_history_count" default="3"/>
   <arg name="casper_task_history_count" default="6"/>
   <arg name="casper_enable_semantic_map" default="true"/>
   <arg name="casper_semantic_map_size" default="512"/>
+  <arg name="casper_prompt_image_mode" default="separate"/>
   <arg name="casper_visual_label_mode" default="none"/>
   <arg name="casper_semantic_label_mode" default="id"/>
   <arg name="casper_wrist_candidate_marks" default="false"/>
+  <arg name="casper_visual_trajectory_arrows" default="true"/>
   <arg name="casper_semantic_region_mode" default="ellipse"/>
   <arg name="casper_online_trigger_on_timer" default="false"/>
   <arg name="casper_online_timer_period_sec" default="3.0"/>
@@ -148,19 +157,28 @@
     <arg name="casper_online_predict_command" value="$(arg casper_online_predict_command)"/>
     <arg name="casper_online_timeout_sec" value="$(arg casper_online_timeout_sec)"/>
     <arg name="casper_online_min_trigger_interval_sec" value="$(arg casper_online_min_trigger_interval_sec)"/>
+    <arg name="casper_online_queue_latest_when_busy" value="$(arg casper_online_queue_latest_when_busy)"/>
     <arg name="casper_online_min_displacement_m" value="$(arg casper_online_min_displacement_m)"/>
     <arg name="casper_online_self_consistency_k" value="$(arg casper_online_self_consistency_k)"/>
     <arg name="casper_online_agreement_threshold" value="$(arg casper_online_agreement_threshold)"/>
+    <arg name="casper_online_early_stop_on_agreement" value="$(arg casper_online_early_stop_on_agreement)"/>
     <arg name="casper_online_confidence_threshold" value="$(arg casper_online_confidence_threshold)"/>
+    <arg name="casper_online_temporal_stability_enabled" value="$(arg casper_online_temporal_stability_enabled)"/>
+    <arg name="casper_online_temporal_stability_window" value="$(arg casper_online_temporal_stability_window)"/>
+    <arg name="casper_online_temporal_stability_min_matches" value="$(arg casper_online_temporal_stability_min_matches)"/>
+    <arg name="casper_online_temporal_bypass_on_unanimous" value="$(arg casper_online_temporal_bypass_on_unanimous)"/>
+    <arg name="casper_online_temporal_bypass_confidence_threshold" value="$(arg casper_online_temporal_bypass_confidence_threshold)"/>
     <arg name="casper_prompt_style" value="$(arg casper_prompt_style)"/>
     <arg name="casper_prompt_geometry_mode" value="$(arg casper_prompt_geometry_mode)"/>
     <arg name="casper_image_history_count" value="$(arg casper_image_history_count)"/>
     <arg name="casper_task_history_count" value="$(arg casper_task_history_count)"/>
     <arg name="casper_enable_semantic_map" value="$(arg casper_enable_semantic_map)"/>
     <arg name="casper_semantic_map_size" value="$(arg casper_semantic_map_size)"/>
+    <arg name="casper_prompt_image_mode" value="$(arg casper_prompt_image_mode)"/>
     <arg name="casper_visual_label_mode" value="$(arg casper_visual_label_mode)"/>
     <arg name="casper_semantic_label_mode" value="$(arg casper_semantic_label_mode)"/>
     <arg name="casper_wrist_candidate_marks" value="$(arg casper_wrist_candidate_marks)"/>
+    <arg name="casper_visual_trajectory_arrows" value="$(arg casper_visual_trajectory_arrows)"/>
     <arg name="casper_semantic_region_mode" value="$(arg casper_semantic_region_mode)"/>
     <arg name="casper_online_trigger_on_timer" value="$(arg casper_online_trigger_on_timer)"/>
     <arg name="casper_online_timer_period_sec" value="$(arg casper_online_timer_period_sec)"/>

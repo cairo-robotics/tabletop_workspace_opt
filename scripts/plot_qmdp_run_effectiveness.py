@@ -49,6 +49,13 @@ def main():
     parser.add_argument("csv_path")
     parser.add_argument("--output", required=True)
     parser.add_argument("--title", default="QMDP Shared-Autonomy Run Diagnostics")
+    parser.add_argument(
+        "--subtitle",
+        default=(
+            "Single-run diagnostic: lower timing and error values are better; "
+            "layout benefit requires paired optimized/unoptimized trials."
+        ),
+    )
     args = parser.parse_args()
 
     with open(args.csv_path, encoding="utf-8") as handle:
@@ -93,7 +100,7 @@ def main():
     fig.text(
         0.5,
         0.925,
-        "Single-run diagnostic: lower timing and error values are better; causal benefit requires a no-assistance baseline.",
+        args.subtitle,
         ha="center",
         color="#555555",
         fontsize=10,

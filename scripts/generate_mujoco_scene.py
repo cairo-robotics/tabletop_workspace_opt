@@ -45,8 +45,11 @@ def _validate_item(item, field):
     return name, shape, size, xy, rgba
 
 
-def _append_item(worldbody, item, table_top_z, free, index):
+def _append_item(worldbody, item, table_top_z, motion, index):
     name, shape, size, xy, rgba = _validate_item(item, "item[{}]".format(index))
+    motion = str(motion).strip().lower()
+    if motion not in ("dynamic", "kinematic", "static"):
+        raise ValueError("item[{}].motion must be dynamic, kinematic, or static".format(index))
     half_height = _vertical_half_extent(shape, size)
     z = float(item.get("z", table_top_z + half_height + 0.001))
     yaw = float(item.get("yaw_rad", 0.0))
@@ -57,20 +60,23 @@ def _append_item(worldbody, item, table_top_z, free, index):
         name=name,
         pos=_text([xy[0], xy[1], z]),
         quat=_text(quaternion),
+        **({"mocap": "true"} if motion == "kinematic" else {})
     )
-    if free:
+    if motion == "dynamic":
         element_tree.SubElement(body, "freejoint", name="{}_joint".format(name))
     attributes = {
-        "name": "manip_object_{}".format(name) if free else "landmark_{}".format(name),
+        "name": "manip_object_{}".format(name)
+        if motion != "static"
+        else "landmark_{}".format(name),
         "type": shape,
         "size": _text(size),
         "rgba": _text(rgba),
         "contype": "1",
         "conaffinity": "1",
-        "friction": "3.0 0.1 0.01",
-        "condim": "4",
+        "friction": "1.0 0.005 0.0001",
+        "condim": "3",
     }
-    if free:
+    if motion == "dynamic":
         attributes["mass"] = "{:.8g}".format(float(item.get("mass", 0.05)))
     element_tree.SubElement(body, "geom", **attributes)
     return {
@@ -79,6 +85,7 @@ def _append_item(worldbody, item, table_top_z, free, index):
         "position": [xy[0], xy[1], z],
         "quaternion": quaternion,
         "half_height": half_height,
+        "motion": motion,
     }
 
 
@@ -137,6 +144,9 @@ def generate(config_path, output_path=None):
     table_top_z = table_center[2] + table_half[2]
     objects = list(scene.get("objects") or [])
     landmarks = list(scene.get("landmarks") or [])
+    default_object_motion = str(scene.get("object_motion", "dynamic")).strip().lower()
+    if default_object_motion not in ("dynamic", "kinematic"):
+        raise ValueError("scene.object_motion must be dynamic or kinematic")
     if not objects:
         raise ValueError("scene.objects must not be empty")
 
@@ -149,10 +159,10 @@ def generate(config_path, output_path=None):
     element_tree.SubElement(
         defaults,
         "geom",
-        friction="3.0 0.1 0.01",
-        solref="0.005 1",
-        solimp="0.99 0.999 0.001",
-        condim="4",
+        friction="1.0 0.005 0.0001",
+        solref="0.02 1",
+        solimp="0.90 0.95 0.001",
+        condim="3",
     )
     element_tree.SubElement(root, "include", file="sawyer-gripper.xml")
     worldbody = element_tree.SubElement(root, "worldbody")
@@ -188,16 +198,23 @@ def generate(config_path, output_path=None):
     )
 
     for index, landmark in enumerate(landmarks):
-        _append_item(worldbody, landmark, table_top_z, False, index)
+        _append_item(worldbody, landmark, table_top_z, "static", index)
     generated_objects = [
-        _append_item(worldbody, item, table_top_z, True, index)
+        _append_item(
+            worldbody,
+            item,
+            table_top_z,
+            item.get("motion", default_object_motion),
+            index,
+        )
         for index, item in enumerate(objects)
     ]
 
     keyframe = element_tree.SubElement(root, "keyframe")
     qpos = ARM_HOME + [0.0, 0.0]
     for item in generated_objects:
-        qpos.extend(item["position"] + item["quaternion"])
+        if item["motion"] == "dynamic":
+            qpos.extend(item["position"] + item["quaternion"])
     element_tree.SubElement(keyframe, "key", name="home", qpos=_text(qpos))
     visual = element_tree.SubElement(root, "visual")
     element_tree.SubElement(visual, "global", offwidth="1280", offheight="960")

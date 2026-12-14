@@ -8,7 +8,6 @@ from pathlib import Path
 
 
 METRICS = {
-    "success_rate": ("Task Success Rate", "higher"),
     "final_match_rate": ("Final Intent Match Rate", "higher"),
     "prediction_coverage": ("Confident Prediction Coverage", "higher"),
     "wrong_confident_rate": ("False-Confident Prediction Rate", "lower"),
@@ -35,7 +34,6 @@ def _summarize(rows):
     predicted = [row for row in rows if row.get("pomdp_precommit_final_candidate_id")]
     return {
         "trial_count": len(rows),
-        "success_rate": _mean([row.get("success") == "true" for row in rows]),
         "final_match_rate": _mean(
             [row.get("pomdp_precommit_final_matches_target") == "true" for row in rows]
         ),
@@ -112,7 +110,6 @@ def main():
         return 0
 
     plot_metrics = [
-        "success_rate",
         "final_match_rate",
         "wrong_confident_rate",
         "intent_switch_count",
@@ -121,11 +118,11 @@ def main():
         "duration_sec",
     ]
     pick_runs = [row for row in run_rows if row["scope"] == "pick"]
-    fig, axes = plt.subplots(2, 4, figsize=(16, 8))
+    fig, axes = plt.subplots(2, 3, figsize=(14, 8))
     colors = {"baseline": "#F28E2B", "optimized": "#347DE1"}
     for axis, metric in zip(axes.flat, plot_metrics):
         label, direction = METRICS[metric]
-        condition_order = ("optimized", "baseline")
+        condition_order = ("baseline", "optimized")
         groups = [
             [row[metric] for row in pick_runs if row["condition"] == condition]
             for condition in condition_order
@@ -145,9 +142,16 @@ def main():
         axis.bar_label(bars, labels=["{:.2f}".format(value) for value in means], padding=3)
         if metric in ("success_rate", "final_match_rate", "prediction_coverage"):
             axis.set_ylim(0.0, 1.15)
-    axes.flat[-1].axis("off")
+    baseline_count = len(args.baseline)
+    optimized_count = len(args.optimized)
+    if baseline_count > 1 or optimized_count > 1:
+        sample_note = (
+            "Mean +/- SD across {} baseline and {} optimized runs"
+        ).format(baseline_count, optimized_count)
+    else:
+        sample_note = "One complete physical run per condition"
     fig.suptitle(
-        "POMDP Layout Comparison - Pick Trials\nMean +/- SD across 3 runs per condition",
+        "POMDP Layout Comparison - Pick Trials\n{}".format(sample_note),
         fontsize=15,
     )
     fig.tight_layout()

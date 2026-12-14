@@ -1,0 +1,93 @@
+<?xml version="1.0"?>
+<!--
+  Safe first-pass launch for the real-world breakfast supplemental experiment.
+
+  controller:=map  -> Boltzmann/MAP intent inference
+  controller:=qmdp -> POMDP belief + QMDP action evaluation
+
+  QMDP velocity assistance is OFF by default.  Set enable_assistance:=true only
+  after checking detections, belief output, and the human-authority guard.
+  Automatic gripper closing is disabled because this experiment ends at the
+  intent commit/pregrasp boundary rather than executing grasp-and-pour.
+-->
+<launch>
+  <arg name="controller" default="map"/>
+  <arg name="layout_id" default="breakfast_random_031"/>
+  <arg name="condition_id" default="breakfast_supplemental_smoke"/>
+  <arg name="participant_id" default="pilot_operator"/>
+  <arg name="session_id" default="breakfast_real_pilot"/>
+  <arg name="enable_assistance" default="false"/>
+  <arg name="pick_and_place" default="false"/>
+  <arg name="record_bag" default="true"/>
+  <arg name="bag_prefix"
+       default="$(find tabletop_workspace_opt)/logs/breakfast_supplemental"/>
+
+  <arg name="launch_rviz" default="true"/>
+  <arg name="launch_dashboard" default="true"/>
+  <arg name="joy_dev" default="/dev/input/js0"/>
+  <arg name="home_speed" default="0.35"/>
+
+  <include file="$(find tabletop_workspace_opt)/launch/user_study.launch">
+    <arg name="frontend_stack" value="classic"/>
+    <arg name="tasks_yaml"
+         value="$(eval find('tabletop_workspace_opt') + '/config/' + ('breakfast_pick_and_place.yaml' if arg('pick_and_place') else 'user_study_tasks.yaml'))"/>
+    <arg name="initial_task_phase" value="scan_workspace"/>
+
+    <arg name="joy_dev" value="$(arg joy_dev)"/>
+    <arg name="launch_rviz" value="$(arg launch_rviz)"/>
+    <arg name="launch_user_study_dashboard" value="$(arg launch_dashboard)"/>
+    <arg name="enable_user_study_logging" value="true"/>
+    <arg name="home_speed" value="$(arg home_speed)"/>
+    <arg name="home_preserve_active_task" value="true"/>
+    <arg name="manual_intent_trial_control" value="true"/>
+
+    <arg name="session_id" value="$(arg session_id)"/>
+    <arg name="participant_id" value="$(arg participant_id)"/>
+    <arg name="condition_id" value="$(arg condition_id)"/>
+    <arg name="block_id" value="$(arg layout_id)"/>
+
+    <arg name="intent_score_model"
+         value="$(eval 'pomdp' if arg('controller') == 'qmdp' else 'trajectory_evidence')"/>
+    <arg name="launch_pomdp_online"
+         value="$(eval 'true' if arg('controller') == 'qmdp' else 'false')"/>
+    <arg name="enable_pomdp_assist_velocity"
+         value="$(eval arg('enable_assistance') and arg('controller') == 'qmdp')"/>
+    <arg name="pomdp_qmdp_q_backend" value="analytical"/>
+    <arg name="pomdp_human_authority_guard_enabled" value="true"/>
+    <arg name="pomdp_qmdp_assist_phases"
+         value="select_breakfast_ingredient,select_breakfast_milk"/>
+
+    <arg name="intent_select_mode" value="threshold"/>
+    <arg name="auto_select_pregrasp" value="false"/>
+    <arg name="enable_gripper_actions" value="$(arg pick_and_place)"/>
+    <arg name="auto_close_gripper_on_grasp" value="$(arg pick_and_place)"/>
+    <arg name="launch_pour_task" value="false"/>
+    <arg name="auto_visual_grasp_refine" value="false"/>
+  </include>
+  <param name="/apriltag_intent_grasp_bridge/manual_pose_confirm" value="$(arg pick_and_place)"/>
+
+  <!-- Preserve raw time series that the JSONL summary logger intentionally
+       compresses.  The timestamp is appended automatically by rosbag. -->
+  <node if="$(arg record_bag)"
+        pkg="rosbag"
+        type="record"
+        name="breakfast_supplemental_bag"
+        output="screen"
+        args="-o $(arg bag_prefix)
+              /joy
+              /robot/limb/right/endpoint_state
+              /apriltag_grasp_registry/detections
+              /task_context/command
+              /task_context/allowed_tag_ids
+              /task_context/phase
+              /user_study/events
+              /user_study/trial_context
+              /apriltag_intent_inference/top_goal
+              /apriltag_intent_inference/top_probability
+              /apriltag_intent_inference/distribution
+              /intent_inference/execution_state
+              /intent_inference/selection_ready
+              /pomdp/prediction
+              /pomdp/assisted_action_xyz
+              /pomdp/assist_active"/>
+</launch>

@@ -1,0 +1,303 @@
+{
+  "schema_version": 1,
+  "hypothesis": "Task-conditioned trajectory distinguishability transfers across held-out decoders and assistance mechanisms.",
+  "descriptor_contract": {
+    "J_obs": "mean nearest goal-direction angle at the nominal start",
+    "J_sep": "Yishiuan's original nominal-start observer-aware worst-case trajectory slack",
+    "J_task": "lower-tail CVaR of multi-start, trajectory-integrated goal-conditioned command separation over active task goals",
+    "J_mmd_ablation": "multi-start, pairwise multi-scale MMD over independently generated realistic-user trajectory prefixes",
+    "J_task_outcome_free": true,
+    "J_task_prefix_sec": 1.5,
+    "J_task_rollouts_per_goal_start": 8,
+    "J_task_start_offsets_m": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.02,
+        0.0
+      ],
+      [
+        -0.02,
+        0.0
+      ],
+      [
+        0.0,
+        0.02
+      ],
+      [
+        0.0,
+        -0.02
+      ]
+    ],
+    "J_task_seed": 202611180
+  },
+  "layout_count": 100,
+  "correlations": [
+    {
+      "evaluation": "bayesian_intent_correct",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": 0.4054877113302075,
+      "ci95_low": 0.22578836236408903,
+      "ci95_high": 0.5600233728286858,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_intent_correct",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": 0.24782994103969597,
+      "ci95_low": 0.05922439315386421,
+      "ci95_high": 0.43134763655321845,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_intent_correct",
+      "descriptor": "J_sep_worst_slack",
+      "rho": 0.3232443582221282,
+      "ci95_low": 0.12079869231103305,
+      "ci95_high": 0.5005058426889283,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_first_correct_confident_sec_capped",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.5963636363636363,
+      "ci95_low": -0.73264977467063,
+      "ci95_high": -0.42523019745520735,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_first_correct_confident_sec_capped",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.6136213621362137,
+      "ci95_low": -0.7323785043006185,
+      "ci95_high": -0.45826110330953507,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_first_correct_confident_sec_capped",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.3336693669366937,
+      "ci95_low": -0.490232835045421,
+      "ci95_high": -0.15137491679674786,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_wrong_confident_fraction",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.33215721572157214,
+      "ci95_low": -0.5095288735773683,
+      "ci95_high": -0.1252635882848889,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_wrong_confident_fraction",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.10795079507950794,
+      "ci95_low": -0.3141742112658224,
+      "ci95_high": 0.10051182343491799,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_wrong_confident_fraction",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.10999099909990996,
+      "ci95_low": -0.3072780469052147,
+      "ci95_high": 0.09476911697650324,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_failure_capped_completion_sec",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.5984638463846383,
+      "ci95_low": -0.7199615525362072,
+      "ci95_high": -0.4471888214339082,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_failure_capped_completion_sec",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.7446624662466246,
+      "ci95_low": -0.8230612329525592,
+      "ci95_high": -0.6281437035880874,
+      "n": 100
+    },
+    {
+      "evaluation": "bayesian_failure_capped_completion_sec",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.1276087608760876,
+      "ci95_low": -0.3043289045748198,
+      "ci95_high": 0.0685029987066689,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_intent_correct",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": 0.4847087811929609,
+      "ci95_low": 0.3122073953613426,
+      "ci95_high": 0.6305841810309688,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_intent_correct",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": 0.36340484413253,
+      "ci95_low": 0.1753880258466158,
+      "ci95_high": 0.5225198304359702,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_intent_correct",
+      "descriptor": "J_sep_worst_slack",
+      "rho": 0.29876051009331045,
+      "ci95_low": 0.10294866185777293,
+      "ci95_high": 0.47533342005033274,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_first_correct_confident_sec_capped",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.6099009900990099,
+      "ci95_low": -0.7478054279242055,
+      "ci95_high": -0.44256540993834204,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_first_correct_confident_sec_capped",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.6823042304230423,
+      "ci95_low": -0.777705870227228,
+      "ci95_high": -0.5553521892606957,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_first_correct_confident_sec_capped",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.3169516951695169,
+      "ci95_low": -0.47562910766986494,
+      "ci95_high": -0.1372270531271747,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_wrong_confident_fraction",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.37442544254425436,
+      "ci95_low": -0.5485154672578456,
+      "ci95_high": -0.17483342730190904,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_wrong_confident_fraction",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.18661866186618659,
+      "ci95_low": -0.38035433448983746,
+      "ci95_high": 0.015935245208522658,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_wrong_confident_fraction",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.07689168916891688,
+      "ci95_low": -0.280518765109819,
+      "ci95_high": 0.13492473005495292,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_failure_capped_completion_sec",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.6744674467446744,
+      "ci95_low": -0.7723443940921648,
+      "ci95_high": -0.5459933673406572,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_failure_capped_completion_sec",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.7786618661866185,
+      "ci95_low": -0.8510459643248817,
+      "ci95_high": -0.6745850718096049,
+      "n": 100
+    },
+    {
+      "evaluation": "pomdp_failure_capped_completion_sec",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.1849144914491449,
+      "ci95_low": -0.3696053538875361,
+      "ci95_high": 0.013819969253480722,
+      "n": 100
+    },
+    {
+      "evaluation": "gru_intent_correct_at_commit",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": 0.9320229582337869,
+      "ci95_low": 0.7163518747911188,
+      "ci95_high": 0.9972691221675161,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_intent_correct_at_commit",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": 0.3971383814355099,
+      "ci95_low": -0.21031145799971473,
+      "ci95_high": 0.850128552297529,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_intent_correct_at_commit",
+      "descriptor": "J_sep_worst_slack",
+      "rho": -0.533095665170189,
+      "ci95_low": -0.8527739182131703,
+      "ci95_high": -0.012617507446016234,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_first_correct_confident_sec_capped",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.8499999999999999,
+      "ci95_low": -0.9890114912509791,
+      "ci95_high": -0.51896886260741,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_first_correct_confident_sec_capped",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": -0.6214285714285712,
+      "ci95_low": -0.8987341772151899,
+      "ci95_high": -0.10667713942234834,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_first_correct_confident_sec_capped",
+      "descriptor": "J_sep_worst_slack",
+      "rho": 0.38214285714285706,
+      "ci95_low": -0.1360690434430653,
+      "ci95_high": 0.6951215904482693,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_wrong_confident_time_sec",
+      "descriptor": "J_obs_mean_nearest_angle_deg",
+      "rho": -0.3,
+      "ci95_low": -0.728265357000399,
+      "ci95_high": 0.28962003983453344,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_wrong_confident_time_sec",
+      "descriptor": "J_task_lower_cvar_command_sep",
+      "rho": 0.23571428571428568,
+      "ci95_low": -0.34892297735048844,
+      "ci95_high": 0.7016672325277531,
+      "n": 15
+    },
+    {
+      "evaluation": "gru_wrong_confident_time_sec",
+      "descriptor": "J_sep_worst_slack",
+      "rho": 0.4642857142857142,
+      "ci95_low": -0.07445900016498924,
+      "ci95_high": 0.8076225045372051,
+      "n": 15
+    }
+  ]
+}

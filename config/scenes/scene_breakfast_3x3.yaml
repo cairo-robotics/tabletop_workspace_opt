@@ -1,0 +1,24 @@
+scene:
+  name: scene_breakfast_3x3
+  source_xml: ../../src/assets/scene_breakfast.xml
+  output_xml: ../../src/assets/scene_breakfast_3x3.xml
+
+  # Practical grasp-arc reference layout. Candidate centers lie on a
+  # robot-centered arc. The boxes remain parallel with their local +x (long)
+  # axes aligned to the recorded side-grasp approach: the near short faces all
+  # point toward Sawyer and the gripper approaches along world +x.
+  sawyer_base_xy: [0.0, 0.0]
+  side_grasp_approach_xy: [1.0, 0.0]
+  bowl_xy: [0.34, 0.48]
+  candidates:
+    - {name: cereal_cheerios, group: ingredient, template: cereal, xy: [0.5898, -0.4130], yaw_deg: 0.0, tint: [0.96, 0.78, 0.22, 1.0]}
+    - {name: cereal_froot_loops, group: ingredient, template: cereal, xy: [0.6722, -0.2580], yaw_deg: 0.0, tint: [0.88, 0.30, 0.25, 1.0]}
+    - {name: chocolate_powder, group: ingredient, template: cereal, xy: [0.7146, -0.0877], yaw_deg: 0.0, tint: [0.48, 0.27, 0.16, 1.0]}
+    - {name: milk_whole, group: milk, template: milk, xy: [0.7146, 0.0877], yaw_deg: 0.0, tint: [0.28, 0.58, 0.92, 1.0]}
+    - {name: milk_oat, group: milk, template: milk, xy: [0.6722, 0.2580], yaw_deg: 0.0, tint: [0.86, 0.67, 0.35, 1.0]}
+    - {name: milk_soy, group: milk, template: milk, xy: [0.5898, 0.4130], yaw_deg: 0.0, tint: [0.30, 0.72, 0.42, 1.0]}
+
+  selection_stages:
+    - {name: select_breakfast_ingredient, candidates: [cereal_cheerios, cereal_froot_loops, chocolate_powder]}
+    - {name: select_breakfast_milk, candidates: [milk_whole, milk_oat, milk_soy]}
+

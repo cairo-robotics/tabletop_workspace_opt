@@ -230,6 +230,10 @@ new paraphrased spatial prompts.
 | `text_only_clip` | `0.8333` | `0.8333` |
 | `text_only_siglip` | `0.8333` | `0.8333` |
 
+> Archived note: this document summarizes an older fixed-grasp milk demo pipeline.
+> The referenced `fixed_grasp_intent*.launch` and selector files were removed during cleanup and are no longer part of the maintained user study stack.
+> Keep this file only as an experiment record, not as a launch reference.
+
 The final deployed runtime model for the shared-autonomy upgrade is the
 `image_text_clip` 3-way object classifier. We kept SigLIP as a comparison
 baseline, but CLIP was chosen for integration because it gave the strongest
@@ -269,16 +273,16 @@ controller.
 
 ### Runtime Modules Added
 
-Semantic scoring and fusion support were added in:
-- [shared_autonomy_pregrasp_selector.py](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/src/shared_autonomy/shared_autonomy_pregrasp_selector.py)
+Semantic scoring and fusion support were added in the legacy milk-demo path:
+- `shared_autonomy_pregrasp_selector.py` (removed from the maintained runtime stack)
 - [intent_score_fusion.py](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/src/shared_autonomy/intent_score_fusion.py)
 - [vlm_semantic_scorer.py](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/src/shared_autonomy/vlm_semantic_scorer.py)
 - [milk_object_classifier_runtime.py](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/src/shared_autonomy/milk_object_classifier_runtime.py)
-- [evaluate_intent_fusion_log.py](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/src/shared_autonomy/evaluate_intent_fusion_log.py)
+- `evaluate_intent_fusion_log.py` (removed from the maintained runtime stack)
 
-Launch files updated for the demo path:
-- [fixed_grasp_intent.launch](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/launch/fixed_grasp_intent.launch)
-- [fixed_grasp_intent_with_pour.launch](/home/gyanig/catkin_ws/src/tabletop_workspace_opt/launch/fixed_grasp_intent_with_pour.launch)
+Legacy launch files used for that demo path:
+- `fixed_grasp_intent.launch` (removed)
+- `fixed_grasp_intent_with_pour.launch` (removed)
 
 ### Fusion Formula
 

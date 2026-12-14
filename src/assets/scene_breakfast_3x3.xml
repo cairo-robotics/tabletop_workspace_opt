@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="scene_breakfast_3x3">
+  <compiler angle="radian" coordinate="local" />
+  <option timestep="0.002" gravity="0 0 -9.81" impratio="10" />
+
+  
+  <default>
+    <geom friction="3.0 0.1 0.01" solref="0.005 1" solimp="0.99 0.999 0.001" condim="4" />
+  </default>
+  <include file="sawyer-gripper.xml" />
+
+  <asset>
+      <texture name="T_table" type="cube" file="textures/wood2.png" />
+      <texture name="T_floor" type="2d" file="textures/floor2.png" />
+
+      <material name="table_wood" texture="T_table" shininess=".3" specular="0.5" />
+      <material name="table_col" rgba="0.3 0.3 1.0 0.5" shininess="0" specular="0" />
+
+      <mesh file="../meshes/table/tablebody.stl" name="tablebody" scale="1 1 1" />
+      <mesh file="../meshes/table/tabletop.stl" name="tabletop" scale="1 1 1" />
+  </asset>
+
+  <worldbody>
+    <light name="key_light" pos="1.2 1.0 2.0" dir="-1 -1 -1" directional="true" diffuse="0.95 0.95 0.95" specular="0.25 0.25 0.25" castshadow="true" />
+    <light name="fill_light" pos="-1.0 0.6 1.5" dir="1 -0.2 -1" directional="true" diffuse="0.45 0.45 0.45" specular="0.05 0.05 0.05" castshadow="false" />
+    <geom name="ground" type="plane" size="2 2 0.1" pos="0 0 -0.001" rgba="0.2 0.2 0.2 1" />
+    <body name="tablelink" pos="0.6 0 0.915" euler="0 0 1.5708">
+      <geom name="tablelink" material="table_wood" group="1" type="box" size=".7 .4 .027" pos="0 0 -.027" conaffinity="0" contype="0" />
+      <geom name="tablebody" material="table_wood" group="1" mesh="tablebody" pos="0 0 -0.65" type="mesh" conaffinity="0" contype="0" />
+      <geom name="tabletop" material="table_col" group="4" pos="0.0 0.0 -0.46" size="0.7 0.4 0.46" type="box" conaffinity="1" contype="1" />
+    </body>
+    
+    <body name="bowl_0_a430d997_0564_4fae_801b_c01693feeee6" pos="0.34 0.48 0.955" quat="1.000000 0.000000 0.000000 0.000000">
+      <inertial pos="0 0 0" mass="0.3" diaginertia="0.001 0.001 0.001" />
+      <geom name="bowl_box" type="cylinder" size="0.08 0.04" rgba="0.92 0.95 0.98 1" contype="1" conaffinity="1" />
+    </body>
+    
+    <body name="cereal_cheerios" pos="0.5898 -0.413 1.068" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 0" mass="0.4" diaginertia="0.003 0.003 0.003" />
+      <geom name="cereal_cheerios_collision" type="box" size="0.086 0.023 0.153" rgba="0.96 0.78 0.22 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    </body>
+    <body name="cereal_froot_loops" pos="0.6722 -0.258 1.068" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 0" mass="0.4" diaginertia="0.003 0.003 0.003" />
+      <geom name="cereal_froot_loops_collision" type="box" size="0.086 0.023 0.153" rgba="0.88 0.3 0.25 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    </body>
+    <body name="chocolate_powder" pos="0.7146 -0.0877 1.068" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 0" mass="0.4" diaginertia="0.003 0.003 0.003" />
+      <geom name="chocolate_powder_collision" type="box" size="0.086 0.023 0.153" rgba="0.48 0.27 0.16 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    </body>
+    <body name="milk_whole" pos="0.7146 0.0877 1.091" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 -0.03" mass="0.8" diaginertia="0.005 0.005 0.005" />
+      <geom name="milk_whole_collision" type="box" size="0.050 0.030 0.176" rgba="0.28 0.58 0.92 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    <geom name="milk_whole_top_panel" type="box" size="0.043 0.026 0.012" pos="0 0 0.158" rgba="0.46 0.76 1 1" contype="0" conaffinity="0" /></body>
+  <body name="milk_oat" pos="0.6722 0.258 1.091" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 -0.03" mass="0.8" diaginertia="0.005 0.005 0.005" />
+      <geom name="milk_oat_collision" type="box" size="0.050 0.030 0.176" rgba="0.86 0.67 0.35 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    <geom name="milk_oat_top_panel" type="box" size="0.043 0.026 0.012" pos="0 0 0.158" rgba="1 0.85 0.53 1" contype="0" conaffinity="0" /></body>
+  <body name="milk_soy" pos="0.5898 0.413 1.091" quat="1 0 0 0" mocap="true">
+      <inertial pos="0 0 -0.03" mass="0.8" diaginertia="0.005 0.005 0.005" />
+      <geom name="milk_soy_collision" type="box" size="0.050 0.030 0.176" rgba="0.3 0.72 0.42 1" contype="1" conaffinity="1" friction="8.0 0.005 0.0001" />
+    <geom name="milk_soy_top_panel" type="box" size="0.043 0.026 0.012" pos="0 0 0.158" rgba="0.48 0.9 0.6 1" contype="0" conaffinity="0" /></body>
+  </worldbody>
+  
+  <keyframe>
+    <key name="home" qpos="0 -1.1775 0 2.1761 0 0.5663 3.3124 0 0" /></keyframe>
+
+  <visual>
+    <global offwidth="1280" offheight="960" />
+    <quality shadowsize="4096" />
+    <headlight ambient="0.30 0.30 0.30" diffuse="0.75 0.75 0.75" specular="0.15 0.15 0.15" />
+    <map znear="0.01" zfar="50" />
+  </visual>
+</mujoco>

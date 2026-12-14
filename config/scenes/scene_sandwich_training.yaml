@@ -1,6 +1,7 @@
 scene:
   name: scene_sandwich_training
   output_xml: src/assets/scene_sandwich_training.xml
+  object_motion: kinematic
   table:
     center: [0.60, 0.00, 0.88]
     half_extents: [0.40, 0.70, 0.035]

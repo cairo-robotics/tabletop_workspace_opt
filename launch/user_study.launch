@@ -24,15 +24,21 @@
   <arg name="launch_casper_lite_online" default="false"/>
   <arg name="launch_casper_decision_dashboard" default="false"/>
   <arg name="launch_pomdp_online" default="false"/>
+  <arg name="launch_sandwich_layout_validator" default="false"/>
+  <arg name="sandwich_layout_target_json" default="$(find tabletop_workspace_opt)/config/sandwich_layout_seed2041.json"/>
+  <arg name="sandwich_layout_position_tolerance_m" default="0.03"/>
+  <arg name="sandwich_layout_min_angle_deg" default="9.0"/>
+  <arg name="sandwich_layout_min_corridor_m" default="0.04"/>
   <arg name="casper_save_image_width" default="384"/>
   <arg name="casper_jpeg_quality" default="70"/>
   <arg name="casper_min_save_interval_sec" default="1.0"/>
   <arg name="casper_max_images_per_trial" default="8"/>
   <arg name="casper_probability_crossing_threshold" default="0.6"/>
-  <arg name="casper_trajectory_history_sec" default="5.0"/>
-  <arg name="casper_trajectory_history_max_points" default="20"/>
-  <arg name="casper_online_predict_command" default="python3 $(find tabletop_workspace_opt)/scripts/casper_lite_vlm_predict_one.py --provider openai --model gpt-4o-mini --image-detail low --max-output-tokens 100"/>
-  <arg name="casper_online_timeout_sec" default="12.0"/>
+  <arg name="casper_trajectory_history_sec" default="15.0"/>
+  <arg name="casper_trajectory_history_max_points" default="100"/>
+  <arg name="casper_trajectory_sample_period_sec" default="0.10"/>
+  <arg name="casper_online_predict_command" default="python3 $(find tabletop_workspace_opt)/scripts/casper_lite_vlm_predict_one.py --provider openai --model gpt-4o --image-detail low --max-output-tokens 100"/>
+  <arg name="casper_online_timeout_sec" default="20.0"/>
   <arg name="casper_online_min_trigger_interval_sec" default="1.0"/>
   <arg name="casper_online_queue_latest_when_busy" default="true"/>
   <arg name="casper_online_min_displacement_m" default="0.015"/>
@@ -47,7 +53,7 @@
   <arg name="casper_online_temporal_bypass_confidence_threshold" default="0.95"/>
   <arg name="casper_prompt_style" default="realtime_motion"/>
   <arg name="casper_prompt_geometry_mode" default="relative_only"/>
-  <arg name="casper_image_history_count" default="5"/>
+  <arg name="casper_image_history_count" default="6"/>
   <arg name="casper_task_history_count" default="6"/>
   <arg name="casper_enable_semantic_map" default="true"/>
   <arg name="casper_semantic_map_size" default="512"/>
@@ -57,13 +63,17 @@
   <arg name="casper_wrist_candidate_marks" default="false"/>
   <arg name="casper_visual_trajectory_arrows" default="true"/>
   <arg name="casper_semantic_region_mode" default="ellipse"/>
+  <arg name="casper_semantic_workspace_x_min" default="0.20"/>
+  <arg name="casper_semantic_workspace_x_max" default="0.90"/>
+  <arg name="casper_semantic_workspace_y_min" default="-0.40"/>
+  <arg name="casper_semantic_workspace_y_max" default="0.45"/>
   <arg name="casper_online_trigger_on_top_goal_change" default="false"/>
   <arg name="casper_online_trigger_on_probability_crossing" default="false"/>
   <arg name="casper_online_trigger_on_selection" default="false"/>
   <arg name="casper_online_trigger_on_timer" default="true"/>
   <arg name="casper_online_timer_period_sec" default="0.5"/>
-  <arg name="casper_online_max_observation_age_sec" default="6.0"/>
-  <arg name="casper_online_max_pose_drift_m" default="0.12"/>
+  <arg name="casper_online_max_observation_age_sec" default="20.0"/>
+  <arg name="casper_online_max_pose_drift_m" default="0.0"/>
   <arg name="casper_post_reset_cooldown_sec" default="1.0"/>
   <arg name="casper_online_log_predictions" default="true"/>
   <arg name="casper_takeover_enabled" default="false"/>
@@ -87,6 +97,7 @@
   <arg name="pomdp_publish_rate_hz" default="5.0"/>
   <arg name="pomdp_confidence_threshold" default="0.48"/>
   <arg name="pomdp_confidence_margin_threshold" default="0.20"/>
+  <arg name="pomdp_select_threshold" default="0.52"/>
   <arg name="pomdp_temperature" default="1.0"/>
   <arg name="pomdp_distance_weight" default="2.0"/>
   <arg name="pomdp_progress_weight" default="14.0"/>
@@ -101,20 +112,35 @@
   <arg name="pomdp_joystick_max_age_sec" default="0.50"/>
   <arg name="pomdp_qmdp_cost_distance_weight" default="1.0"/>
   <arg name="pomdp_qmdp_cost_effort_weight" default="0.05"/>
-  <arg name="pomdp_qmdp_cost_user_deviation_weight" default="0.25"/>
+  <arg name="pomdp_qmdp_cost_user_deviation_weight" default="0.05"/>
   <arg name="pomdp_qmdp_cost_z_weight" default="0.0"/>
   <arg name="pomdp_qmdp_action_directions" default="8"/>
   <arg name="pomdp_qmdp_include_goal_directions" default="true"/>
   <arg name="pomdp_qmdp_use_z_action" default="false"/>
+  <arg name="pomdp_human_authority_guard_enabled" default="true"/>
+  <arg name="pomdp_human_authority_guard_max_angle_deg" default="60.0"/>
+  <arg name="pomdp_qmdp_q_backend" default="analytical"/>
+  <arg name="pomdp_learned_q_checkpoint" default="$(find tabletop_workspace_opt)/results/learned_q/sandwich_goal_q_real_starts.pt"/>
+  <arg name="pomdp_learned_q_device" default="cpu"/>
+  <arg name="pomdp_learned_q_shadow_mode" default="false"/>
+  <arg name="pomdp_learned_q_phases" default="select_sandwich_item"/>
+  <arg name="pomdp_learned_q_guard_enabled" default="true"/>
+  <arg name="pomdp_learned_q_guard_max_angle_deg" default="60.0"/>
+  <arg name="pomdp_learned_q_guard_max_action_difference_m" default="0.02"/>
+  <arg name="pomdp_learned_q_ood_zmax" default="12.0"/>
+  <arg name="pomdp_learned_q_z_offset_m" default="0.96"/>
+  <arg name="pomdp_learned_q_goal_hover_m" default="0.10"/>
+  <arg name="pomdp_joint_state_topic" default="/robot/joint_states"/>
+  <arg name="pomdp_joint_state_max_age_sec" default="1.0"/>
   <arg name="pomdp_qmdp_assist_phases" default="select_sandwich_item,place_sandwich_item,sandwich_item,sandwich_place,select_sort_object,select_sort_destination,sort_destination,select_breakfast_ingredient,select_breakfast_milk,select_lego_brick,select_lego_destination"/>
   <arg name="pomdp_manual_label_yaml" default="$(find tabletop_workspace_opt)/config/sandwich_manual_labels.yaml"/>
   <arg name="pomdp_use_grid_cost_to_go" default="true"/>
   <arg name="pomdp_grid_resolution_m" default="0.015"/>
   <arg name="pomdp_grid_workspace_margin_m" default="0.15"/>
   <arg name="pomdp_grid_obstacle_inflation_m" default="0.025"/>
-  <arg name="pomdp_grid_obstacle_cost" default="0.0"/>
+  <arg name="pomdp_grid_obstacle_cost" default="30.0"/>
   <arg name="pomdp_grid_default_object_radius_m" default="0.035"/>
-  <arg name="comparison_max_promptdp_prediction_entries" default="120"/>
+  <arg name="comparison_max_promptdp_prediction_entries" default="600"/>
   <arg name="casper_decision_dashboard_host" default="0.0.0.0"/>
   <arg name="casper_decision_dashboard_port" default="8770"/>
   <arg name="joint_max_abs_vel" default="0.6"/>
@@ -126,6 +152,12 @@
   <arg name="joint_max_accel_rad_s2" default="1.50"/>
   <arg name="user_study_dashboard_host" default="0.0.0.0"/>
   <arg name="user_study_dashboard_port" default="8766"/>
+  <arg name="home_timeout" default="20.0"/>
+  <arg name="home_speed" default="0.20"/>
+  <arg name="home_retreat_timeout" default="2.0"/>
+  <arg name="home_preserve_active_task" default="false"/>
+  <arg name="manual_intent_trial_control" default="false"/>
+  <arg name="early_intent_joy_threshold" default="0.15"/>
   <arg name="probability_display_smoothing_alpha" default="0.25"/>
   <arg name="session_id" default=""/>
   <arg name="participant_id" default=""/>
@@ -671,7 +703,7 @@
     <arg name="joystick_projection_hold_cap_sec" value="$(arg joystick_projection_hold_cap_sec)"/>
     <arg name="joystick_projection_use_magnitude" value="$(arg joystick_projection_use_magnitude)"/>
     <arg name="execution_state_topic" value="$(arg active_execution_state_topic)"/>
-    <arg name="select_threshold" value="$(arg select_threshold)"/>
+    <arg name="select_threshold" value="$(eval arg('pomdp_select_threshold') if arg('intent_score_model') == 'pomdp' else arg('select_threshold'))"/>
     <arg name="auto_select_pregrasp" value="$(arg auto_select_pregrasp)"/>
     <arg name="auto_select_hold_sec" value="$(arg auto_select_hold_sec)"/>
     <arg name="auto_select_phases" value="$(arg auto_select_phases)"/>
@@ -889,10 +921,16 @@
     <param name="carried_grasp_label_topic" value="$(arg carried_grasp_label_topic)"/>
     <param name="trial_context_topic" value="$(arg trial_context_topic)"/>
     <param name="study_event_topic" value="$(arg study_event_topic)"/>
+    <param name="joy_topic" value="joy"/>
     <param name="manual_label_command_topic" value="/sam_manual_labeler/command"/>
     <param name="manual_label_state_topic" value="/sam_manual_labeler/state"/>
     <param name="manual_label_debug_image_topic" value="/sam_manual_labeler/debug_image"/>
     <param name="initial_reset_command" value="scan_workspace"/>
+    <param name="home_timeout" value="$(arg home_timeout)"/>
+    <param name="home_speed" value="$(arg home_speed)"/>
+    <param name="home_retreat_timeout" value="$(arg home_retreat_timeout)"/>
+    <param name="home_preserve_active_task" value="$(arg home_preserve_active_task)"/>
+    <param name="early_intent_joy_threshold" value="$(arg early_intent_joy_threshold)"/>
     <param name="enable_probability_logging" value="$(arg enable_user_study_logging)"/>
     <param name="probability_display_smoothing_alpha" value="$(arg probability_display_smoothing_alpha)"/>
     <param name="session_id" value="$(arg session_id)"/>
@@ -926,6 +964,7 @@
     <param name="distribution_snapshot_period_sec" value="$(arg comparison_distribution_snapshot_period_sec)"/>
     <param name="max_casper_prediction_entries" value="$(arg comparison_max_casper_prediction_entries)"/>
     <param name="max_promptdp_prediction_entries" value="$(arg comparison_max_promptdp_prediction_entries)"/>
+    <param name="manual_intent_trial_control" value="$(arg manual_intent_trial_control)"/>
   </node>
 
   <node if="$(arg launch_casper_observation_logger)"
@@ -993,6 +1032,7 @@
     <param name="probability_crossing_threshold" value="$(arg casper_probability_crossing_threshold)"/>
     <param name="trajectory_history_sec" value="$(arg casper_trajectory_history_sec)"/>
     <param name="trajectory_history_max_points" value="$(arg casper_trajectory_history_max_points)"/>
+    <param name="trajectory_sample_period_sec" value="$(arg casper_trajectory_sample_period_sec)"/>
     <param name="self_consistency_k" value="$(arg casper_online_self_consistency_k)"/>
     <param name="agreement_threshold" value="$(arg casper_online_agreement_threshold)"/>
     <param name="early_stop_on_agreement" value="$(arg casper_online_early_stop_on_agreement)"/>
@@ -1014,6 +1054,10 @@
     <param name="wrist_candidate_marks" value="$(arg casper_wrist_candidate_marks)"/>
     <param name="visual_trajectory_arrows" value="$(arg casper_visual_trajectory_arrows)"/>
     <param name="semantic_region_mode" value="$(arg casper_semantic_region_mode)"/>
+    <param name="semantic_workspace_x_min" value="$(arg casper_semantic_workspace_x_min)"/>
+    <param name="semantic_workspace_x_max" value="$(arg casper_semantic_workspace_x_max)"/>
+    <param name="semantic_workspace_y_min" value="$(arg casper_semantic_workspace_y_min)"/>
+    <param name="semantic_workspace_y_max" value="$(arg casper_semantic_workspace_y_max)"/>
     <param name="trigger_on_top_goal_change" value="$(arg casper_online_trigger_on_top_goal_change)"/>
     <param name="trigger_on_probability_crossing" value="$(arg casper_online_trigger_on_probability_crossing)"/>
     <param name="trigger_on_selection" value="$(arg casper_online_trigger_on_selection)"/>
@@ -1068,6 +1112,21 @@
     <param name="qmdp_action_directions" value="$(arg pomdp_qmdp_action_directions)"/>
     <param name="qmdp_include_goal_directions" value="$(arg pomdp_qmdp_include_goal_directions)"/>
     <param name="qmdp_use_z_action" value="$(arg pomdp_qmdp_use_z_action)"/>
+    <param name="human_authority_guard_enabled" value="$(arg pomdp_human_authority_guard_enabled)"/>
+    <param name="human_authority_guard_max_angle_deg" value="$(arg pomdp_human_authority_guard_max_angle_deg)"/>
+    <param name="qmdp_q_backend" value="$(arg pomdp_qmdp_q_backend)"/>
+    <param name="learned_q_checkpoint" value="$(arg pomdp_learned_q_checkpoint)"/>
+    <param name="learned_q_device" value="$(arg pomdp_learned_q_device)"/>
+    <param name="learned_q_shadow_mode" value="$(arg pomdp_learned_q_shadow_mode)"/>
+    <param name="learned_q_phases" value="$(arg pomdp_learned_q_phases)"/>
+    <param name="learned_q_guard_enabled" value="$(arg pomdp_learned_q_guard_enabled)"/>
+    <param name="learned_q_guard_max_angle_deg" value="$(arg pomdp_learned_q_guard_max_angle_deg)"/>
+    <param name="learned_q_guard_max_action_difference_m" value="$(arg pomdp_learned_q_guard_max_action_difference_m)"/>
+    <param name="learned_q_ood_zmax" value="$(arg pomdp_learned_q_ood_zmax)"/>
+    <param name="learned_q_z_offset_m" value="$(arg pomdp_learned_q_z_offset_m)"/>
+    <param name="learned_q_goal_hover_m" value="$(arg pomdp_learned_q_goal_hover_m)"/>
+    <param name="joint_state_topic" value="$(arg pomdp_joint_state_topic)"/>
+    <param name="joint_state_max_age_sec" value="$(arg pomdp_joint_state_max_age_sec)"/>
     <param name="qmdp_assist_phases" value="$(arg pomdp_qmdp_assist_phases)"/>
     <param name="use_grid_cost_to_go" value="$(arg pomdp_use_grid_cost_to_go)"/>
     <param name="grid_resolution_m" value="$(arg pomdp_grid_resolution_m)"/>
@@ -1080,6 +1139,24 @@
     <param name="joystick_direction_y_axis" value="$(arg joystick_direction_y_axis)"/>
     <param name="joystick_direction_x_sign" value="$(arg joystick_direction_x_sign)"/>
     <param name="joystick_direction_y_sign" value="$(arg joystick_direction_y_sign)"/>
+  </node>
+
+  <node if="$(arg launch_sandwich_layout_validator)"
+        pkg="tabletop_workspace_opt"
+        type="sandwich_layout_validator_node.py"
+        name="sandwich_layout_validator"
+        output="screen">
+    <param name="target_layout_json" value="$(arg sandwich_layout_target_json)"/>
+    <param name="target_layout_key" value="optimized_positions"/>
+    <param name="manual_label_yaml" value="$(arg sandwich_manual_labeler_snapshot_yaml)"/>
+    <param name="candidates_topic" value="$(arg active_candidates_topic)"/>
+    <param name="plate_candidate_id" value="9"/>
+    <param name="required_candidate_ids" value="30,31,32,33,34,35,36"/>
+    <param name="max_position_error_m" value="$(arg sandwich_layout_position_tolerance_m)"/>
+    <param name="min_angle_deg" value="$(arg sandwich_layout_min_angle_deg)"/>
+    <param name="min_corridor_m" value="$(arg sandwich_layout_min_corridor_m)"/>
+    <param name="start_region_radius_m" value="0.075"/>
+    <param name="start_region_samples" value="16"/>
   </node>
 
   <node if="$(arg launch_casper_decision_dashboard)"

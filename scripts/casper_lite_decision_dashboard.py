@@ -76,7 +76,7 @@ HTML = r"""<!doctype html>
     .fill { height: 100%; width: 0%; background: var(--accent); transition: width .18s ease; }
     .score { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
     .image-stack { display: flex; flex-direction: column; gap: 14px; }
-    img { width: 100%; max-height: calc((100vh - 150px) / 2); object-fit: contain; background: #050608; border: 1px solid var(--line); border-radius: 8px; }
+    img { width: 100%; max-height: calc((100vh - 150px) / 2); object-fit: contain; background: #050608; border: 1px solid var(--line); border-radius: 8px; opacity: 1; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0b0d12; border: 1px solid var(--line); border-radius: 7px; padding: 10px; color: #d8dee9; font-size: 12px; max-height: 210px; overflow: auto; }
     @media (max-width: 900px) {
       main { grid-template-columns: 1fr; }
@@ -175,11 +175,21 @@ async function refresh() {
   $("prompt").textContent = data.confirmation_prompt || data.intent_status || data.casper_status || "Waiting for CASPER prediction...";
   renderBars(data.distribution || []);
   $("raw").textContent = JSON.stringify(data.casper_prediction || {}, null, 2);
+  const frame = $("frame");
   if (data.casper_image_url) {
-    $("frame").src = data.casper_image_url + "&t=" + Date.now();
+    frame.src = data.casper_image_url + "&t=" + Date.now();
+    frame.style.opacity = "1";
+  } else {
+    frame.removeAttribute("src");
+    frame.style.opacity = ".25";
   }
+  const semanticFrame = $("semantic-frame");
   if (data.casper_semantic_map_url) {
-    $("semantic-frame").src = data.casper_semantic_map_url + "&t=" + Date.now();
+    semanticFrame.src = data.casper_semantic_map_url + "&t=" + Date.now();
+    semanticFrame.style.opacity = "1";
+  } else {
+    semanticFrame.removeAttribute("src");
+    semanticFrame.style.opacity = ".25";
   }
 }
 setInterval(refresh, 500);

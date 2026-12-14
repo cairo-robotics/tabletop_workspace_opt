@@ -168,18 +168,43 @@ include_directories(
 ## in contrast to setup.py, you can choose the destination
 catkin_install_python(PROGRAMS
   scripts/apriltag_grasp_demo.py
+  scripts/audit_real_virtual_user_trials.py
+  scripts/build_real_user_trajectory_library.py
+  scripts/build_casper_trajectory_library.py
+  scripts/compare_headless_sa_layouts.py
   scripts/calibrate_pomdp_user_model.py
   scripts/collect_learned_q_transitions.py
   scripts/evaluate_pomdp_layout.py
   scripts/generate_mujoco_scene.py
+  scripts/generate_casper_structured_calibration_layouts.py
+  scripts/optimize_casper_layout_offline.py
   scripts/plot_qmdp_run_effectiveness.py
   scripts/pca_brick_grasp_node.py
   scripts/pomdp_online_node.py
+  scripts/render_counterfactual_casper_replay.py
+  scripts/run_headless_sa_experiment.py
   scripts/sam_lego_grasp_node.py
   scripts/sam_manual_labeler_node.py
   scripts/sam_sandwich_grasp_node.py
+  scripts/sandwich_layout_validator_node.py
   scripts/smoke_test_learned_q_env.py
   scripts/train_goal_conditioned_q.py
+  scripts/train_casper_outcome_surrogate.py
+  scripts/validate_mujoco_sa_layouts.py
+  scripts/calibrate_mujoco_grasp.py
+  scripts/run_layout_robustness_sweep.py
+  scripts/plot_layout_robustness_summary.py
+  scripts/generate_random_layout_bank.py
+  scripts/llm_virtual_user_predict_one.py
+  scripts/evaluate_random_layout_bank.py
+  scripts/plot_random_layout_stratified_summary.py
+  scripts/run_llm_sa_closed_loop_pilot.py
+  scripts/run_llm_layout_pilot.py
+  scripts/plot_llm_layout_pilot.py
+  scripts/build_quality_filtered_ee_replays.py
+  scripts/run_llm_heldout_layout_experiment.py
+  scripts/run_llm_virtual_user_pilot.py
+  scripts/virtual_joystick_user_node.py
   src/shared_autonomy/apriltag_candidate_manager.py
   src/shared_autonomy/apriltag_grasp_registry.py
   src/shared_autonomy/apriltag_intent_inference.py
@@ -192,6 +217,11 @@ catkin_install_python(PROGRAMS
   src/shared_autonomy/workspace_setup_ui.py
   src/shared_autonomy/test_pour_task_sequence.py
   src/shared_autonomy/thin_layer_placement_controller.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+install(FILES
+  scripts/casper_offline_common.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 

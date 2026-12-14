@@ -173,6 +173,13 @@ def load_replay_episodes(replay_jsonl, limit=None):
                 "scene_id": str(row.get("scene_id") or row.get("active_task_id") or row.get("task_id") or ""),
                 "view_id": str(row.get("view_id") or "replay"),
                 "image_path": str(row.get("image_path") or ""),
+                "image_history_paths": [
+                    str(path)
+                    for path in row.get("image_history_paths") or []
+                    if str(path).strip()
+                ],
+                "semantic_map_path": str(row.get("semantic_map_path") or ""),
+                "prompt_image_mode": str(row.get("prompt_image_mode") or "semantic_only"),
                 "instruction": str(
                     row.get("instruction")
                     or row.get("step_description")
@@ -187,6 +194,7 @@ def load_replay_episodes(replay_jsonl, limit=None):
                 "trajectory_summary": row.get("trajectory_summary") or {},
                 "task_history": row.get("task_history") or row.get("completed_actions") or [],
                 "candidates": candidates,
+                "source_row": row,
             }
         )
         if limit is not None and len(loaded) >= limit:
@@ -559,16 +567,36 @@ def _format_motion_candidate(idx, row):
         "skill={}".format(skill_class),
     ]
     if isinstance(rel, dict):
+        direction = rel.get("direction_xy")
+        if isinstance(direction, (list, tuple)) and len(direction) >= 2:
+            parts.append("direction_from_gripper_xy=({:+.2f},{:+.2f})".format(float(direction[0]), float(direction[1])))
         if rel.get("distance_xy_m") is not None:
             parts.append("distance_to_gripper_xy_m={:.3f}".format(float(rel.get("distance_xy_m"))))
         if rel.get("rank_by_distance") is not None:
             parts.append("rank_by_distance={}".format(int(rel.get("rank_by_distance"))))
-        direction = rel.get("direction_xy")
-        if isinstance(direction, (list, tuple)) and len(direction) >= 2:
-            parts.append("direction_from_gripper_xy=({:+.2f},{:+.2f})".format(float(direction[0]), float(direction[1])))
+        if rel.get("recent_motion_alignment") is not None:
+            parts.append("recent_motion_alignment={:+.2f}".format(float(rel.get("recent_motion_alignment"))))
+        if rel.get("recent_progress_m") is not None:
+            parts.append("recent_progress_m={:+.3f}".format(float(rel.get("recent_progress_m"))))
+        if rel.get("ahead_along_motion_m") is not None:
+            parts.append("ahead_along_motion_m={:+.3f}".format(float(rel.get("ahead_along_motion_m"))))
+        if rel.get("lateral_from_motion_ray_m") is not None:
+            parts.append("lateral_from_motion_ray_m={:.3f}".format(float(rel.get("lateral_from_motion_ray_m"))))
+        if rel.get("behind_recent_motion") is not None:
+            parts.append("behind_recent_motion={}".format(bool(rel.get("behind_recent_motion"))))
     if len(parts) == 2:
         parts.append("distance_to_gripper_xy_m=unknown")
     return " ".join(parts)
+
+
+def _format_no_spatial_candidate(idx, row):
+    skill_class = _skill_class_for_candidate(row, row.get("task_type"))
+    return "{}. visual_mark={} candidate_id={} skill={}".format(
+        idx,
+        row.get("candidate_id", ""),
+        row.get("candidate_id", ""),
+        skill_class,
+    )
 
 
 def _format_object_reference(idx, row):
@@ -582,7 +610,7 @@ def _format_object_reference(idx, row):
     )
 
 
-def _format_task_history_for_prompt(episode, max_items=6):
+def _format_task_history_for_prompt(episode, max_items=6, include_object_names=True):
     history = episode.get("task_history") or episode.get("completed_actions") or []
     if not isinstance(history, list) or not history:
         return "Task/action history: none."
@@ -599,7 +627,7 @@ def _format_task_history_for_prompt(episode, max_items=6):
                 parts.append(status)
             if skill:
                 parts.append(skill)
-            if obj:
+            if obj and include_object_names:
                 parts.append(obj)
             if candidate_id:
                 parts.append("(candidate_id={})".format(candidate_id))
@@ -613,18 +641,102 @@ def _format_task_history_for_prompt(episode, max_items=6):
     return "\n".join(lines)
 
 
+def _format_joystick_summary_for_prompt(episode):
+    summary = episode.get("joystick_summary") or {}
+    if not summary.get("available"):
+        return "Teleoperation action history: unavailable."
+    direction = summary.get("mean_active_direction_xy") or [0.0, 0.0]
+    return "User control: active={} direction_xy=({:+.2f},{:+.2f}) magnitude={:.2f}.".format(
+        bool(summary.get("currently_active")),
+        float(direction[0]),
+        float(direction[1]),
+        float(summary.get("latest_magnitude") or 0.0),
+    )
+
+
+def _format_realtime_candidate(row):
+    return "mark={} candidate_id={} object={} skill={}".format(
+        row.get("candidate_id", ""),
+        row.get("candidate_id", ""),
+        row.get("object_name", "") or "unknown",
+        _skill_class_for_candidate(row, row.get("task_type")),
+    )
+
+
+def _format_realtime_motion(episode):
+    summary = episode.get("trajectory_summary") or {}
+    if not summary.get("available"):
+        return "EE motion: unavailable."
+    delta = summary.get("delta_xyz") or {}
+    return "EE motion: direction_sign_xy=({:+d},{:+d}) displacement={:.3f}m duration={:.2f}s.".format(
+        1 if float(delta.get("x", 0.0)) > 1e-6 else -1 if float(delta.get("x", 0.0)) < -1e-6 else 0,
+        1 if float(delta.get("y", 0.0)) > 1e-6 else -1 if float(delta.get("y", 0.0)) < -1e-6 else 0,
+        float(summary.get("displacement_m") or 0.0),
+        float(summary.get("duration_sec") or 0.0),
+    )
+
+
+def _candidate_id_sort_key(row):
+    candidate_id = str(row.get("candidate_id") or "").strip()
+    try:
+        return (0, int(candidate_id))
+    except ValueError:
+        return (1, candidate_id)
+
+
 def build_prompt(episode, prompt_style=None, geometry_mode=None):
     prompt_style = str(prompt_style or episode.get("prompt_style") or "object_candidates").strip().lower()
     geometry_mode = str(geometry_mode or episode.get("prompt_geometry_mode") or "full").strip().lower()
     candidate_lines = []
     object_reference_lines = []
+    no_object_names = prompt_style in (
+        "simple_with_distances_no_object_names",
+        "simple_distances_no_object_names",
+        "distance_prompt_no_object_names",
+        "no_object_names",
+    )
+    no_trajectory = prompt_style in (
+        "simple_with_distances_no_trajectory",
+        "simple_distances_no_trajectory",
+        "distance_prompt_no_trajectory",
+        "no_trajectory",
+    )
+    no_spatial_no_trajectory = prompt_style in (
+        "simple_no_spatial_no_trajectory",
+        "no_spatial_no_trajectory",
+        "no_motion_no_distance",
+    )
+    simple_distance_styles = (
+        "realtime_motion",
+        "fast_motion",
+        "realtime",
+        "simple_with_distances",
+        "simple_distances",
+        "distance_prompt",
+        "simple_with_distances_no_object_names",
+        "simple_distances_no_object_names",
+        "distance_prompt_no_object_names",
+        "no_object_names",
+        "simple_with_distances_no_trajectory",
+        "simple_distances_no_trajectory",
+        "distance_prompt_no_trajectory",
+        "no_trajectory",
+        "simple_no_spatial_no_trajectory",
+        "no_spatial_no_trajectory",
+        "no_motion_no_distance",
+    )
+
     for idx, row in enumerate(episode["candidates"], start=1):
         position = row.get("position") or row.get("xyz") or row.get("pose")
         if prompt_style == "simple":
             candidate_lines.append(_format_simple_candidate(idx, row, include_distances=False))
-        elif prompt_style in ("simple_with_distances", "simple_distances", "distance_prompt"):
-            candidate_lines.append(_format_motion_candidate(idx, row))
-            object_reference_lines.append(_format_object_reference(idx, row))
+        elif prompt_style in simple_distance_styles:
+            if no_spatial_no_trajectory:
+                candidate_lines.append(_format_no_spatial_candidate(idx, row))
+            else:
+                candidate_lines.append(_format_motion_candidate(idx, row))
+            if not no_object_names:
+                object_reference_lines.append(_format_object_reference(idx, row))
         elif prompt_style in ("action_candidates", "actions", "skill_candidates", "casper_v2"):
             candidate_lines.append(_format_action_candidate(idx, row, episode.get("task_type"), geometry_mode))
         else:
@@ -655,36 +767,153 @@ def build_prompt(episode, prompt_style=None, geometry_mode=None):
     image_lines = []
     for idx, path in enumerate(image_history, start=1):
         image_lines.append("Image path {}: {}".format(idx, path))
+    task_instruction = str(episode["instruction"])
+    if no_trajectory or no_spatial_no_trajectory:
+        task_instruction = task_instruction.replace(
+            "from the visual observation and teleop trajectory",
+            "from the current visual observation and candidate list",
+        )
 
-    if prompt_style in ("simple", "simple_with_distances", "simple_distances", "distance_prompt"):
-        if prompt_style in ("simple_with_distances", "simple_distances", "distance_prompt"):
+    if prompt_style in ("realtime_motion", "fast_motion", "realtime"):
+        prompt_image_mode = str(episode.get("prompt_image_mode") or "").strip().lower()
+        if prompt_image_mode in ("semantic_only", "map_only", "topdown_only"):
+            visual_input_guidance = (
+                "Use the top-down semantic map, red G/gripper motion, endpoint, and candidate "
+                "marks as the visual evidence. No wrist image is provided."
+            )
+        else:
+            visual_input_guidance = (
+                "Use the top-down semantic map, red G/gripper motion, endpoint, and candidate "
+                "marks as primary evidence. Use any wrist image only as auxiliary local "
+                "context; the target does not need to appear in it."
+            )
+        realtime_candidates = [
+            _format_realtime_candidate(row)
+            for row in sorted(episode["candidates"], key=_candidate_id_sort_key)
+        ]
+        lines = [
+            "Infer the user's current robot target from the temporal observation sequence.",
+            visual_input_guidance,
+            "The images are ordered from oldest to newest and use one fixed top-down coordinate frame.",
+            "Green arrowheads point from older to newer motion; the red G is the newest/current gripper position.",
+            "Compare the gripper position across the full sequence and identify which candidate it approaches.",
+            "Give strong weight to the newest gripper endpoint or overlap with a candidate, especially after the motion slows or dwells.",
+            "Use the full motion trend rather than an instantaneous control direction.",
+            "Do not choose an object only because it is nearest at the start or is next in a recipe.",
+            "You must choose exactly one candidate_id from the listed candidates. Independent vote agreement handles uncertainty.",
+            "Task: {}".format(task_instruction),
+            "Phase: {}".format(episode["task_type"] or "unknown"),
+            "Temporal observations (oldest to newest):",
+            "\n".join(image_lines) if image_lines else "Image path 1: unknown",
+            _format_realtime_motion(episode),
+            _format_task_history_for_prompt(episode, include_object_names=True),
+            "Candidates:",
+            "\n".join(realtime_candidates),
+            "Return only JSON: {\"intent_id\": candidate_id, \"confidence\": 0..1, \"reason\": max 8 words}.",
+        ]
+        return _ascii_safe("\n".join(lines))
+
+    if prompt_style in ("simple",) + simple_distance_styles:
+        if prompt_style in simple_distance_styles:
+            if no_spatial_no_trajectory:
+                visual_guidance = [
+                    "The wrist-camera image is local visual context and may not show all objects.",
+                    "The top-down semantic map shows numbered pseudo-mask candidate regions when it is included.",
+                    "This strict ablation hides trajectory arrows, gripper-motion text, distances, ranks, and direction vectors.",
+                    "Infer intent only from the current visual view, candidate IDs, object references, and task/action history.",
+                ]
+                decision_rules = [
+                    "1. Do not use trajectory arrows, motion-history text, distance, rank, direction, or gripper proximity cues.",
+                    "2. Use visible object appearance and the included candidate visual marks only.",
+                    "3. Use Task/action history only to understand the current phase and what has already been completed.",
+                    "4. Object names are references for reporting; they are not task-order priors.",
+                    "5. Do not choose bread, patty, cheese, plate, or any other item because it is the common next recipe step.",
+                    "6. If the current visual evidence is ambiguous, choose no_intent with low confidence.",
+                    "7. Use high confidence only when visual evidence clearly identifies one candidate.",
+                ]
+                trajectory_block = "Trajectory history: hidden for strict no-spatial/no-trajectory ablation."
+            elif no_trajectory:
+                visual_guidance = [
+                    "The wrist-camera image is local visual context and may not show all objects.",
+                    "The top-down semantic map shows numbered pseudo-mask candidate regions when it is included.",
+                    "This ablation hides explicit trajectory arrows and gripper-motion text.",
+                    "Infer intent from the current visual view, candidate geometry, distances, and task/action history.",
+                ]
+                decision_rules = [
+                    "1. Do not use trajectory arrows or motion-history text; this is a no-trajectory ablation.",
+                    "2. Use current candidate proximity, visible target appearance, and the top-down semantic map when included.",
+                    "3. Use distance_to_gripper_xy_m and rank_by_distance as supporting evidence.",
+                    "4. Use Task/action history only to understand the current phase and what has already been completed.",
+                    "5. Object names are only references for reporting; they are not task-order priors.",
+                    "6. Do not choose bread, patty, cheese, plate, or any other item because it is the common next recipe step.",
+                    "7. If the current visual/geometry evidence is ambiguous, choose no_intent with low confidence.",
+                    "8. Use high confidence only when visual evidence and candidate geometry point to the same candidate.",
+                ]
+                trajectory_block = "Trajectory history: hidden for no-trajectory ablation."
+            elif no_object_names:
+                visual_guidance = [
+                    "The top-down semantic map is the primary workspace evidence. It shows all numbered pseudo-mask candidate regions when it is included.",
+                    "The wrist-camera image is only optional local gripper context and often does not show the intended target.",
+                    "The red G mark is the robot gripper/end-effector.",
+                    "This ablation hides object names; infer intent from top-down motion, geometry, and visual marks.",
+                ]
+                decision_rules = [
+                    "1. First use the top-down semantic map to see where red G moved and where it ended relative to the numbered pseudo-mask regions.",
+                    "2. Then use distance_to_gripper_xy_m and rank_by_distance as supporting evidence.",
+                    "3. Do not require the target to be visible in the wrist image; the wrist view may only show the gripper or a nearby distractor.",
+                    "4. If the wrist image conflicts with the top-down map, trust the top-down map and trajectory.",
+                    "5. Use Task/action history only to understand the current phase and what has already been completed.",
+                    "6. Object identities are hidden; do not infer from object names or recipe order.",
+                    "7. Do not choose a candidate because it looks like the common next recipe step.",
+                    "8. If motion is too small, ambiguous, or not aimed at a numbered mark, choose no_intent with low confidence.",
+                    "9. Use high confidence when the top-down motion, endpoint, and distance table point to the same candidate, even if the wrist image does not show that object.",
+                ]
+                trajectory_block = format_trajectory_for_prompt(episode, geometry_mode="relative_only")
+            else:
+                visual_guidance = [
+                    "The top-down semantic map is the primary workspace evidence. It shows all numbered pseudo-mask candidate regions when it is included.",
+                    "The wrist-camera image is only optional local gripper context and often does not show the intended target.",
+                    "The red G mark is the robot gripper/end-effector.",
+                    "Use the top-down semantic map, motion arrows, endpoint, and candidate-distance table before using wrist appearance.",
+                ]
+                decision_rules = [
+                    "1. First use the top-down semantic map to see where red G moved and where it ended relative to the numbered pseudo-mask regions.",
+                    "2. Then use distance_to_gripper_xy_m and rank_by_distance as supporting evidence.",
+                    "3. Do not require the target to be visible in the wrist image; the wrist view may only show the gripper or a nearby distractor.",
+                    "4. If the wrist image conflicts with the top-down map, trust the top-down map and trajectory.",
+                    "5. Use Task/action history only to understand the current phase and what has already been completed.",
+                    "6. Object names are only references for reporting; they are not task-order priors.",
+                    "7. Do not choose bread, patty, cheese, plate, or any other item because it is the common next recipe step.",
+                    "8. If motion is too small, ambiguous, or not aimed at a numbered mark, choose no_intent with low confidence.",
+                    "9. Use high confidence when the top-down motion, endpoint, and distance table point to the same candidate, even if the wrist image does not show that object.",
+                ]
+                trajectory_block = format_trajectory_for_prompt(episode, geometry_mode="relative_only")
             lines = [
                 "You are a robot shared-autonomy intent inference module.",
-                "Infer the user's current target from motion evidence only.",
+                (
+                    "Infer the user's current target without object-name cues."
+                    if no_object_names
+                    else "Infer the user's current target without trajectory, distance, rank, or direction cues."
+                    if no_spatial_no_trajectory
+                    else "Infer the user's current target without explicit trajectory cues."
+                    if no_trajectory
+                    else "Infer the user's current target from motion evidence only."
+                ),
                 "Return only JSON with keys: intent_id, confidence, reason.",
                 "",
-                "Task: {}".format(episode["instruction"]),
+                "Task: {}".format(task_instruction),
                 "Task phase: {}".format(episode["task_type"] or "unknown"),
                 "",
                 "Images:",
                 "\n".join(image_lines) if image_lines else "Image path: unknown",
-                "The wrist-camera image is local gripper context and may not show all objects.",
-                "The top-down semantic map shows numbered pseudo-mask candidate regions when it is included.",
-                "The red G mark is the robot gripper/end-effector.",
-                "Use the top-down semantic map as the main workspace evidence and the wrist image only as local visual context.",
+                "\n".join(visual_guidance),
                 "",
-                _format_task_history_for_prompt(episode),
+                _format_task_history_for_prompt(episode, include_object_names=not no_object_names),
                 "",
                 "Decision rules:",
-                "1. First look at where red G moved and where it ended relative to the numbered pseudo-mask regions.",
-                "2. Then use distance_to_gripper_xy_m and rank_by_distance as supporting evidence.",
-                "3. Use Task/action history only to understand the current phase and what has already been completed.",
-                "4. Object names are only references for reporting; they are not task-order priors.",
-                "5. Do not choose bread, patty, cheese, plate, or any other item because it is the common next recipe step.",
-                "6. If motion is too small, ambiguous, or not aimed at a numbered mark, choose no_intent with low confidence.",
-                "7. Use high confidence only when the motion, endpoint, and distance table point to the same candidate.",
+                "\n".join(decision_rules),
                 "",
-                format_trajectory_for_prompt(episode, geometry_mode="relative_only"),
+                trajectory_block,
                 "",
                 "Action candidates:",
                 "\n".join(candidate_lines),
@@ -736,7 +965,8 @@ def build_prompt(episode, prompt_style=None, geometry_mode=None):
             "You are a CASPER-lite V2 shared-autonomy intent inference module.",
             "Choose exactly one candidate intent from the list.",
             "Your goal is to infer the user's intended target, not the next recipe step.",
-            "Use the multi-frame visual observation history, visual marks, gripper marker, and trajectory arrows as primary evidence.",
+            "Use the top-down semantic map, visual marks, gripper marker, and trajectory arrows as primary evidence.",
+            "Use the wrist-camera image only as optional local gripper context; do not require the target to appear in the wrist view.",
             "Use object identity only to understand labels and affordances; do not prefer common sandwich ingredients by default.",
             "If the task says to choose any sandwich piece, every sandwich piece is valid, so do not use sandwich assembly order as a prior.",
             "Do not infer intent from recipe order. Bread-bottom-first or patty-next is not evidence of user intent.",
@@ -755,7 +985,7 @@ def build_prompt(episode, prompt_style=None, geometry_mode=None):
             "Observation history images:",
             "\n".join(image_lines) if image_lines else "Image path: unknown",
             "Image marks use candidate_id numbers. The red G/gripper marker is the end-effector.",
-            "If a top-down semantic map is included, use it as the workspace-level view and use the wrist image as local visual evidence.",
+            "If a top-down semantic map is included, treat it as the authoritative workspace-level view and use the wrist image only as auxiliary local evidence.",
             "Known spatial assignment: {}".format(", ".join(slot_lines) if slot_lines else "unknown"),
             "",
             format_trajectory_for_prompt(episode, geometry_mode=geometry_mode),
@@ -959,15 +1189,24 @@ class CommandBackend(object):
         self.timeout_sec = float(timeout_sec)
 
     def predict(self, episode, prompt):
-        proc = subprocess.run(
-            self.command,
-            input=prompt,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            universal_newlines=True,
-            shell=True,
-            timeout=self.timeout_sec,
-        )
+        try:
+            proc = subprocess.run(
+                self.command,
+                input=prompt,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                shell=True,
+                timeout=self.timeout_sec,
+            )
+        except subprocess.TimeoutExpired:
+            reason = "command backend timed out after {:.1f}s".format(self.timeout_sec)
+            return {
+                "intent_id": "",
+                "confidence": 0.0,
+                "reason": reason,
+                "raw_response": "",
+            }
         valid_ids = [str(row.get("candidate_id") or "") for row in episode["candidates"]]
         if proc.returncode != 0:
             if proc.stdout.strip():
@@ -1078,9 +1317,19 @@ def evaluate(episodes, backend, self_consistency_k=1, agreement_threshold=1):
                 "view_id": episode["view_id"],
                 "instruction": episode["instruction"],
                 "task_type": episode["task_type"],
+                "prompt_style": episode.get("prompt_style") or "",
+                "prompt_geometry_mode": episode.get("prompt_geometry_mode") or "",
                 "image_path": episode.get("image_path") or "",
                 "correct_candidate_id": episode["correct_candidate_id"],
                 "predicted_candidate_id": top_id,
+                "prediction_failed": bool(
+                    not top_id
+                    and raw_predictions
+                    and all(
+                        str(pred.get("reason") or "").startswith("prediction_failed:")
+                        for pred in raw_predictions
+                    )
+                ),
                 "correct": bool(is_correct),
                 "confident": bool(is_confident),
                 "self_consistency_votes": dict(counts),
@@ -1272,7 +1521,19 @@ def main():
     parser.add_argument("--agreement-threshold", type=int, default=1, help="Minimum matching votes for confident=True.")
     parser.add_argument(
         "--prompt-style",
-        choices=("simple", "simple_with_distances", "object_candidates", "action_candidates", "casper_v2"),
+        choices=(
+            "realtime_motion",
+            "fast_motion",
+            "realtime",
+            "simple",
+            "simple_with_distances",
+            "simple_with_distances_no_object_names",
+            "simple_with_distances_no_trajectory",
+            "simple_no_spatial_no_trajectory",
+            "object_candidates",
+            "action_candidates",
+            "casper_v2",
+        ),
         default="object_candidates",
         help="Prompt candidate format.",
     )

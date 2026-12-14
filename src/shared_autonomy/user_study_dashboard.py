@@ -18,7 +18,7 @@ from cv_bridge import CvBridge
 from geometry_msgs.msg import Pose, PoseStamped, Twist
 from intera_core_msgs.msg import EndpointState
 from relaxed_ik_ros1.msg import EEPoseGoals
-from sensor_msgs.msg import Image, JointState
+from sensor_msgs.msg import Image, JointState, Joy
 from std_msgs.msg import Bool, Float32, Float32MultiArray, Int32MultiArray, String
 from vision_msgs.msg import Detection2DArray
 
@@ -767,6 +767,13 @@ HTML_PAGE = """<!doctype html>
             <div class="task-grid" id="task-grid"></div>
             <div class="task-actions">
               <button class="secondary" id="scan-btn">Scan Scene</button>
+              <select id="intended-target-select" aria-label="Intended target">
+                <option value="3">Cheerios</option>
+                <option value="4">Froot Loops</option>
+                <option value="5">Chocolate</option>
+              </select>
+              <button id="start-intent-trial-btn">Start Intent Trial</button>
+              <button id="end-intent-trial-btn">End Intent Trial</button>
               <button id="rescan-btn">Quick Rescan Current Task</button>
               <button class="secondary" id="reset-btn">Reset To Scan</button>
               <button class="secondary" id="clear-sandwich-masks-btn">Clear Sandwich Masks</button>
@@ -1232,7 +1239,7 @@ HTML_PAGE = """<!doctype html>
       }
       return {
         label: topGoalObjectName || topGoalLabel || "none",
-        probabilityText: probPct(data.top_probability)
+        probabilityText: probPct(Number.isFinite(data.display_top_probability) ? data.display_top_probability : data.top_probability)
       };
     }
 
@@ -1842,6 +1849,17 @@ HTML_PAGE = """<!doctype html>
       await refreshState();
     });
 
+    document.getElementById("start-intent-trial-btn").addEventListener("click", async () => {
+      const targetId = Number(document.getElementById("intended-target-select").value);
+      await postJSON("/api/start_intent_trial", {target_candidate_id: targetId});
+      await refreshState();
+    });
+
+    document.getElementById("end-intent-trial-btn").addEventListener("click", async () => {
+      await postJSON("/api/end_intent_trial", {});
+      await refreshState();
+    });
+
     document.getElementById("clear-sandwich-masks-btn").addEventListener("click", async () => {
       await postJSON("/api/manual_label_clear", {});
       await refreshState();
@@ -1965,6 +1983,7 @@ class UserStudyDashboard:
         self.end_effector_topic = str(
             rospy.get_param("~end_effector_topic", "/robot/limb/right/endpoint_state")
         ).strip()
+        self.joy_topic = str(rospy.get_param("~joy_topic", "joy")).strip()
         self.ee_pose_goal_topic = str(rospy.get_param("~ee_pose_goal_topic", "/relaxed_ik/ee_pose_goals")).strip()
         self.relaxed_ik_reset_topic = str(rospy.get_param("~relaxed_ik_reset_topic", "/relaxed_ik/reset")).strip()
         self.top_goal_topic = str(rospy.get_param("~top_goal_topic", "/apriltag_intent_inference/top_goal")).strip()
@@ -1993,7 +2012,11 @@ class UserStudyDashboard:
         self.home_pause_topic = str(rospy.get_param("~home_pause_topic", "/shared_autonomy/home_motion_active")).strip()
         self.home_limb = str(rospy.get_param("~home_limb", "right")).strip()
         self.home_timeout = float(rospy.get_param("~home_timeout", 20.0))
-        self.home_speed = float(rospy.get_param("~home_speed", 0.2))
+        self.home_speed = max(0.05, min(1.0, float(rospy.get_param("~home_speed", 0.2))))
+        self.home_preserve_active_task = bool(rospy.get_param("~home_preserve_active_task", False))
+        self.early_intent_joy_threshold = max(
+            0.01, float(rospy.get_param("~early_intent_joy_threshold", 0.15))
+        )
         self.home_retreat_pose_topic = str(
             rospy.get_param("~home_retreat_pose_topic", "/tag_grasp_demo/pregrasp_pose")
         ).strip()
@@ -2017,6 +2040,10 @@ class UserStudyDashboard:
         self.probability_log_dir = os.path.expanduser(
             rospy.get_param("~probability_log_dir", default_log_dir)
         )
+        self.probability_display_smoothing_alpha = max(
+            0.0,
+            min(1.0, float(rospy.get_param("~probability_display_smoothing_alpha", 0.25))),
+        )
         self.trajectory_history_sec = float(rospy.get_param("~trajectory_history_sec", 3.0))
         self.trajectory_history_max_points = int(rospy.get_param("~trajectory_history_max_points", 20))
 
@@ -2033,6 +2060,8 @@ class UserStudyDashboard:
         self.execution_state = "idle"
         self.top_goal_label = ""
         self.top_probability = 0.0
+        self.display_top_goal_label = ""
+        self.display_top_probability = 0.0
         self.selection_ready = False
         self.selected_grasp_label = ""
         self.latest_ee_pose = None
@@ -2050,8 +2079,16 @@ class UserStudyDashboard:
         self.breakfast_pour_active = False
         self.manual_label_state = {"enabled": False}
         self.manual_label_debug_image_bytes = b""
+        self.early_intent_armed = False
+        self.early_intent_generation = 0
+        self.intended_target_id = ""
+        self.intended_target_label = ""
+        self.intended_target_name = ""
 
-        self.command_pub = rospy.Publisher(self.command_topic, String, queue_size=1, latch=True)
+        # Step advancement can immediately follow a remove_tag command. Keep
+        # both messages queued so candidate removal is not overwritten by the
+        # next phase command before subscribers receive it.
+        self.command_pub = rospy.Publisher(self.command_topic, String, queue_size=20, latch=True)
         self.home_pause_pub = rospy.Publisher(self.home_pause_topic, Bool, queue_size=1, latch=True)
         self.selected_label_pub = rospy.Publisher(self.selected_grasp_label_topic, String, queue_size=1, latch=True)
         self.carried_label_pub = rospy.Publisher(self.carried_grasp_label_topic, String, queue_size=1, latch=True)
@@ -2062,6 +2099,7 @@ class UserStudyDashboard:
         self.manual_label_command_pub = rospy.Publisher(self.manual_label_command_topic, String, queue_size=10)
 
         rospy.Subscriber(self.end_effector_topic, EndpointState, self._ee_cb, queue_size=10)
+        rospy.Subscriber(self.joy_topic, Joy, self._joy_cb, queue_size=20)
         rospy.Subscriber(self.phase_topic, String, self._phase_cb, queue_size=1)
         rospy.Subscriber(self.task_prompt_topic, String, self._task_prompt_cb, queue_size=1)
         rospy.Subscriber(self.execution_prompt_topic, String, self._execution_prompt_cb, queue_size=1)
@@ -2168,6 +2206,23 @@ class UserStudyDashboard:
             while self.ee_history and float(self.ee_history[0].get("stamp", 0.0)) < cutoff:
                 self.ee_history.popleft()
 
+    def _joy_cb(self, msg):
+        axes = list(msg.axes)
+        axis_0 = float(axes[0]) if len(axes) > 0 else 0.0
+        axis_1 = float(axes[1]) if len(axes) > 1 else 0.0
+        magnitude = math.sqrt(axis_0 * axis_0 + axis_1 * axis_1)
+        with self.lock:
+            if (not self.early_intent_armed
+                    or magnitude < self.early_intent_joy_threshold):
+                return
+            self.early_intent_armed = False
+            self._publish_study_event(
+                "early_motion_started",
+                intended_target_id=self.intended_target_id,
+                intended_target_label=self.intended_target_label,
+                intended_target_name=self.intended_target_name,
+            )
+
     def _home_retreat_pose_cb(self, msg):
         with self.lock:
             self.latest_home_retreat_pose = msg.pose
@@ -2190,7 +2245,14 @@ class UserStudyDashboard:
 
     def _top_prob_cb(self, msg):
         with self.lock:
-            self.top_probability = float(msg.data)
+            raw_probability = float(msg.data)
+            self.top_probability = raw_probability
+            if self.display_top_goal_label != self.top_goal_label:
+                self.display_top_goal_label = self.top_goal_label
+                self.display_top_probability = raw_probability
+            else:
+                alpha = self.probability_display_smoothing_alpha
+                self.display_top_probability = (1.0 - alpha) * float(self.display_top_probability) + alpha * raw_probability
 
     def _selection_ready_cb(self, msg):
         with self.lock:
@@ -2377,6 +2439,9 @@ class UserStudyDashboard:
                 "selected_grasp_label": self.selected_grasp_label,
                 "execution_state": self.execution_state,
                 "target_source": target_source,
+                "intended_target_id": self.intended_target_id,
+                "intended_target_label": self.intended_target_label,
+                "intended_target_name": self.intended_target_name,
                 "trajectory_history": self._subsample_ee_history_locked(),
                 "trajectory_summary": self._trajectory_summary_locked(),
             }
@@ -2484,6 +2549,9 @@ class UserStudyDashboard:
             "min_required_recorded_count": 0 if step is None else int(step.get("min_required_recorded_count", 0) or 0),
             "current_phase": self.current_phase,
             "target_source": target_source,
+            "intended_target_id": self.intended_target_id,
+            "intended_target_label": self.intended_target_label,
+            "intended_target_name": self.intended_target_name,
         }
         return payload
 
@@ -2549,6 +2617,8 @@ class UserStudyDashboard:
     def _reset_intent_display_locked(self):
         self.top_goal_label = ""
         self.top_probability = 0.0
+        self.display_top_goal_label = ""
+        self.display_top_probability = 0.0
         self.selection_ready = False
         self.last_distribution = []
         self.last_distribution_stamp = ""
@@ -2558,6 +2628,61 @@ class UserStudyDashboard:
             self._resume_after_home_locked()
             self._publish_study_event("reset_task")
             self._reset_locked()
+
+    def start_intent_trial(self, target_candidate_id):
+        """Arm an early-motion trial; timing starts on the first joystick input."""
+        with self.lock:
+            self._resume_after_home_locked()
+            step = self._current_step_locked()
+            if step is None:
+                return
+            target_id = str(int(target_candidate_id))
+            allowed_ids = {str(int(value)) for value in list(step.get("allowed_tag_ids", []) or [])}
+            if target_id not in allowed_ids:
+                raise ValueError("target_not_allowed")
+            meta = self.tag_id_to_meta.get(target_id, {})
+            self.intended_target_id = target_id
+            self.intended_target_label = str(meta.get("grasp_complete_label") or target_id).strip()
+            self.intended_target_name = str(meta.get("object_name") or meta.get("name") or target_id).strip()
+            self.early_intent_generation += 1
+            self.early_intent_armed = True
+            self._clear_selected_target_locked()
+            self.execution_state = "idle"
+            self._reset_intent_display_locked()
+            self._publish_study_event(
+                "start_intent_trial",
+                intended_target_id=self.intended_target_id,
+                intended_target_label=self.intended_target_label,
+                intended_target_name=self.intended_target_name,
+            )
+            self._publish_trial_context_locked()
+            command = str(step.get("command", "")).strip()
+            if command:
+                self._publish_command(command)
+
+    def end_intent_trial(self, auto=False):
+        """Seal one inference-only trial without clearing recorded object poses."""
+        with self.lock:
+            self._resume_after_home_locked()
+            step = self._current_step_locked()
+            if step is None:
+                return
+            self.early_intent_generation += 1
+            self.early_intent_armed = False
+            self._publish_study_event(
+                "end_intent_trial",
+                automatic=bool(auto),
+                intended_target_id=self.intended_target_id,
+                intended_target_label=self.intended_target_label,
+                intended_target_name=self.intended_target_name,
+            )
+            self._clear_selected_target_locked()
+            self.execution_state = "idle"
+            self._reset_intent_display_locked()
+            self._publish_trial_context_locked()
+            command = str(step.get("command", "")).strip()
+            if command:
+                self._publish_command(command)
 
     def scan_scene(self):
         with self.lock:
@@ -2614,8 +2739,9 @@ class UserStudyDashboard:
             raise RuntimeError("intera_interface is not available in this environment")
         with self.lock:
             self._publish_study_event("send_home")
-            self.active_task_id = None
-            self.active_step_index = None
+            if not self.home_preserve_active_task:
+                self.active_task_id = None
+                self.active_step_index = None
             self.rescan_active = False
             self.active_breakfast_item_label = ""
             self._clear_selected_target_locked()
@@ -2642,8 +2768,12 @@ class UserStudyDashboard:
             ok = limb.move_to_neutral(timeout=self.home_timeout, speed=self.home_speed)
             if not ok:
                 raise RuntimeError("move_to_neutral returned failure")
-            self._publish_relaxed_ik_reset(limb)
+            # Keep the velocity controller paused while flushing the previous
+            # Cartesian goal. Reset the solver last so its seed matches the
+            # physical home configuration when control resumes.
             self._publish_current_pose_hold_goal(limb)
+            rospy.sleep(0.2)
+            self._publish_relaxed_ik_reset(limb)
         finally:
             rospy.sleep(0.8)
             with self.lock:
@@ -3132,6 +3262,7 @@ class UserStudyDashboard:
                 "top_goal_label": self.top_goal_label,
                 "top_goal_object_name": str(self._tag_meta_for_label(self.top_goal_label).get("object_name", "")),
                 "top_probability": self.top_probability,
+                "display_top_probability": self.display_top_probability,
                 "selection_ready": bool(self.selection_ready),
                 "participant_takeover_threshold": self.participant_takeover_threshold,
                 "selected_grasp_label": self.selected_grasp_label,
@@ -3229,6 +3360,10 @@ class UserStudyDashboard:
                         dashboard.start_task(str(payload.get("task_id", "")).strip())
                     elif self.path == "/api/reset_task":
                         dashboard.reset_task()
+                    elif self.path == "/api/start_intent_trial":
+                        dashboard.start_intent_trial(payload.get("target_candidate_id"))
+                    elif self.path == "/api/end_intent_trial":
+                        dashboard.end_intent_trial()
                     elif self.path == "/api/scan_scene":
                         dashboard.scan_scene()
                     elif self.path == "/api/manual_advance":

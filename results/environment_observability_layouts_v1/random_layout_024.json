@@ -1,0 +1,619 @@
+{
+  "angle_margin_reward_weight": 0.0,
+  "angular_separation_penalty_weight": 10000.0,
+  "bounds": {
+    "x": [
+      0.25,
+      0.85
+    ],
+    "y": [
+      -0.32,
+      0.4
+    ]
+  },
+  "candidate_ids": [
+    "30",
+    "31",
+    "32",
+    "33",
+    "34",
+    "35",
+    "36"
+  ],
+  "clearance_m": 0.03,
+  "continuous_projection_continuation_steps": 3,
+  "continuous_projection_ftol": 1e-09,
+  "continuous_projection_maxiter": 300,
+  "continuous_projection_samples": 0,
+  "continuous_projection_staged": true,
+  "corridor_clearance_penalty_weight": 10000.0,
+  "corridor_margin_reward_weight": 0.0,
+  "history": [
+    {
+      "archive_elites": 1,
+      "best_fitness": -2.2647877131301217,
+      "sample": 0
+    },
+    {
+      "archive_elites": 21,
+      "best_fitness": -1.312113528726475,
+      "sample": 300
+    },
+    {
+      "archive_elites": 24,
+      "best_fitness": -1.312113528726475,
+      "sample": 600
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -1.2754235222048895,
+      "sample": 900
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -1.2217891644939847,
+      "sample": 1200
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -1.2217891644939847,
+      "sample": 1500
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -1.150484130078279,
+      "sample": 1800
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -1.150484130078279,
+      "sample": 2100
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -0.881371728472691,
+      "sample": 2400
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -0.881371728472691,
+      "sample": 2700
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -0.881371728472691,
+      "sample": 3000
+    },
+    {
+      "archive_elites": 27,
+      "best_fitness": -0.881371728472691,
+      "sample": 3300
+    },
+    {
+      "archive_elites": 28,
+      "best_fitness": -0.881371728472691,
+      "sample": 3600
+    },
+    {
+      "archive_elites": 28,
+      "best_fitness": -0.881371728472691,
+      "sample": 3900
+    },
+    {
+      "archive_elites": 28,
+      "best_fitness": -0.881371728472691,
+      "sample": 4200
+    },
+    {
+      "archive_elites": 29,
+      "best_fitness": -0.881371728472691,
+      "sample": 4500
+    },
+    {
+      "archive_elites": 29,
+      "best_fitness": -0.881371728472691,
+      "sample": 4800
+    },
+    {
+      "archive_elites": 29,
+      "best_fitness": -0.881371728472691,
+      "sample": 5100
+    },
+    {
+      "archive_elites": 30,
+      "best_fitness": -0.881371728472691,
+      "sample": 5400
+    },
+    {
+      "archive_elites": 30,
+      "best_fitness": -0.881371728472691,
+      "sample": 5700
+    },
+    {
+      "archive_elites": 31,
+      "best_fitness": -0.881371728472691,
+      "sample": 6000
+    }
+  ],
+  "improvement": 1.3834159846574308,
+  "initial_debug": {
+    "angular_separation_violation": 0.0,
+    "boundary_penalty": 0.0,
+    "corridor_clearance_violation": 0.0,
+    "max_displacement_from_initial_m": 0.0,
+    "max_displacement_violation": 0.0,
+    "max_pick_distance_violation": 0.0,
+    "max_pick_to_plate_distance_m": 0.5137486792308952,
+    "mean_displacement_from_initial_m": 0.0,
+    "mean_pick_to_plate_distance_m": 0.33849336241095207,
+    "min_corridor_clearance_m": 0.004742350941696728,
+    "min_start_angle_deg": 1.5557358752912773,
+    "min_surface_clearance_m": 0.08409241084377002,
+    "per_goal": [
+      1.0953044379126697,
+      -0.6842836849899553,
+      -0.3104069849438311,
+      -1.1184704983976699,
+      -2.2647877131301217,
+      2.0243344248613786,
+      -1.6244372022180618
+    ],
+    "per_goal_min_corridor_clearance_m": [
+      0.0058615242926660744,
+      0.004742350941696728,
+      0.038756290050147774,
+      0.04996566841987323,
+      0.16464743542710814,
+      0.03439101412726771,
+      0.09138703500163002
+    ],
+    "per_goal_min_start_angle_deg": [
+      1.5557358752912773,
+      2.294640310542639,
+      11.56145306319126,
+      6.013787759500588,
+      2.294640310542639,
+      6.013787759500588,
+      1.5557358752912773
+    ],
+    "per_start": [
+      {
+        "all_goal_raw_objective": -2.067741161450818,
+        "per_goal": [
+          0.982131092165001,
+          -0.6510984971514713,
+          -0.3913061830436444,
+          -1.1109440660112564,
+          -2.067741161450818,
+          2.009373484106188,
+          -1.6006215032437183
+        ],
+        "raw_objective": -2.067741161450818,
+        "start_xy": [
+          0.4,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -2.0027818586694046,
+        "per_goal": [
+          0.9229039952216576,
+          -0.5602106169229502,
+          -0.4270491975855608,
+          -1.1493983907647685,
+          -2.0027818586694046,
+          2.165804038799638,
+          -1.6633689722495684
+        ],
+        "raw_objective": -2.0027818586694046,
+        "start_xy": [
+          0.42000000000000004,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -2.0387568896209625,
+        "per_goal": [
+          1.023867267066725,
+          -0.7305747831733265,
+          -0.3605744956213207,
+          -1.0691952870710875,
+          -2.0387568896209625,
+          1.8636038747178119,
+          -1.5345815297676628
+        ],
+        "raw_objective": -2.0387568896209625,
+        "start_xy": [
+          0.38,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -2.2647877131301217,
+        "per_goal": [
+          1.0953044379126697,
+          -0.6842836849899553,
+          -0.3104069849438311,
+          -1.1184704983976699,
+          -2.2647877131301217,
+          2.0243344248613786,
+          -1.6244372022180618
+        ],
+        "raw_objective": -2.2647877131301217,
+        "start_xy": [
+          0.4,
+          -0.27999999999999997
+        ]
+      },
+      {
+        "all_goal_raw_objective": -1.9144309653512577,
+        "per_goal": [
+          0.8799642469446782,
+          -0.622268799327681,
+          -0.4482891977637363,
+          -1.1008960679043889,
+          -1.9144309653512577,
+          1.989480283483281,
+          -1.5582755076203365
+        ],
+        "raw_objective": -1.9144309653512577,
+        "start_xy": [
+          0.4,
+          -0.32
+        ]
+      }
+    ],
+    "plate_exclusion_penalty": 0.0,
+    "primary_goal_ids": [
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36"
+    ],
+    "raw_objective": -2.2647877131301217,
+    "robot_exclusion_penalty": 0.0,
+    "separation_penalty": 0.0,
+    "start_point_count": 5
+  },
+  "initial_fitness": -2.2647877131301217,
+  "initial_layout_json": "results/sandwich_layout_practical_yishiuan_metric.json",
+  "initial_layout_key": "initial_positions",
+  "initial_layout_used_as_displacement_reference": false,
+  "initial_layout_used_as_proposal_center": true,
+  "initial_positions": {
+    "30": {
+      "object_name": "bread_bottom",
+      "xy": [
+        0.7087737922853842,
+        -0.13945105558690693
+      ]
+    },
+    "31": {
+      "object_name": "beef_patty",
+      "xy": [
+        0.6504470850730686,
+        0.22714946200083452
+      ]
+    },
+    "32": {
+      "object_name": "tomato",
+      "xy": [
+        0.7690805235113369,
+        0.29925024754504415
+      ]
+    },
+    "33": {
+      "object_name": "onion",
+      "xy": [
+        0.501968540586305,
+        0.08553432276612044
+      ]
+    },
+    "34": {
+      "object_name": "cheese",
+      "xy": [
+        0.31460978086853325,
+        0.11802451620586601
+      ]
+    },
+    "35": {
+      "object_name": "bread_top",
+      "xy": [
+        0.3110746736262364,
+        -0.17347169887826858
+      ]
+    },
+    "36": {
+      "object_name": "lettuce",
+      "xy": [
+        0.6634918750244994,
+        0.1316021554875481
+      ]
+    }
+  },
+  "layout_id": "random_7cm_024",
+  "local_search": true,
+  "margin_refinement_elites": 20,
+  "margin_refinement_samples": 0,
+  "margin_refinement_sigma_m": 0.02,
+  "max_displacement_m": 0.22,
+  "max_pick_distance_m": 0.0,
+  "method": "uniform_random_physical_feasible",
+  "min_corridor_clearance_m": 0.0,
+  "min_start_angle_deg": 0.0,
+  "nominal_corridor_clearance_m": 0.0,
+  "nominal_placement_buffer_m": 0.0,
+  "nominal_start_angle_deg": 0.0,
+  "nominal_surface_clearance_m": 0.03,
+  "object_names": [
+    "bread_bottom",
+    "beef_patty",
+    "tomato",
+    "onion",
+    "cheese",
+    "bread_top",
+    "lettuce"
+  ],
+  "objective": "trajectory_margin",
+  "optimized_debug": {
+    "angular_separation_violation": 0.0,
+    "boundary_penalty": 0.0,
+    "corridor_clearance_violation": 0.0,
+    "max_displacement_from_initial_m": 0.20972937564125413,
+    "max_displacement_violation": 0.0,
+    "max_pick_distance_violation": 0.0,
+    "max_pick_to_plate_distance_m": 0.697465516493277,
+    "mean_displacement_from_initial_m": 0.11912764113650479,
+    "mean_pick_to_plate_distance_m": 0.42672471733137457,
+    "min_corridor_clearance_m": 0.0655363934045522,
+    "min_start_angle_deg": 7.192471507114528,
+    "min_surface_clearance_m": 0.03731846491448074,
+    "per_goal": [
+      -0.7336683262718457,
+      -0.8606369772596199,
+      -0.496336882786374,
+      -0.881371728472691,
+      -0.4633967598615192,
+      2.356234852046378,
+      0.6650947581055724
+    ],
+    "per_goal_min_corridor_clearance_m": [
+      0.09407539652550571,
+      0.08576589926589083,
+      0.12154086500209363,
+      0.09163753562544576,
+      0.12181546491448073,
+      0.0655363934045522,
+      0.11907785504833678
+    ],
+    "per_goal_min_start_angle_deg": [
+      12.965889985677965,
+      16.231077708986106,
+      14.63340801547599,
+      7.192471507114528,
+      19.089036402922375,
+      7.192471507114528,
+      18.45461706970403
+    ],
+    "per_start": [
+      {
+        "all_goal_raw_objective": -0.8575934199101292,
+        "per_goal": [
+          -0.7498121024243434,
+          -0.8179979386844924,
+          -0.5599808180983676,
+          -0.8575934199101292,
+          -0.41688664998160196,
+          2.260807418362765,
+          0.551962691556384
+        ],
+        "raw_objective": -0.8575934199101292,
+        "start_xy": [
+          0.4,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -0.8397703549059354,
+        "per_goal": [
+          -0.7978980792913204,
+          -0.7443793382782757,
+          -0.6038080525539542,
+          -0.8397703549059354,
+          -0.2579184531640619,
+          2.284257014874007,
+          0.479639979914538
+        ],
+        "raw_objective": -0.8397703549059354,
+        "start_xy": [
+          0.42000000000000004,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -0.879166130597407,
+        "per_goal": [
+          -0.7136736678423546,
+          -0.879166130597407,
+          -0.5210700403881494,
+          -0.871759010538395,
+          -0.5588025022280105,
+          2.2338815599268047,
+          0.5340611174067742
+        ],
+        "raw_objective": -0.879166130597407,
+        "start_xy": [
+          0.38,
+          -0.3
+        ]
+      },
+      {
+        "all_goal_raw_objective": -0.881371728472691,
+        "per_goal": [
+          -0.7336683262718457,
+          -0.8606369772596199,
+          -0.496336882786374,
+          -0.881371728472691,
+          -0.4633967598615192,
+          2.356234852046378,
+          0.6650947581055724
+        ],
+        "raw_objective": -0.881371728472691,
+        "start_xy": [
+          0.4,
+          -0.27999999999999997
+        ]
+      },
+      {
+        "all_goal_raw_objective": -0.8350083237612853,
+        "per_goal": [
+          -0.7724063790292843,
+          -0.7804811842366344,
+          -0.6134821544798212,
+          -0.8350083237612853,
+          -0.4011647504498663,
+          2.161442311614108,
+          0.4002483284228999
+        ],
+        "raw_objective": -0.8350083237612853,
+        "start_xy": [
+          0.4,
+          -0.32
+        ]
+      }
+    ],
+    "plate_exclusion_penalty": 0.0,
+    "primary_goal_ids": [
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36"
+    ],
+    "raw_objective": -0.881371728472691,
+    "robot_exclusion_penalty": 0.0,
+    "separation_penalty": 0.0,
+    "start_point_count": 5
+  },
+  "optimized_fitness": -0.881371728472691,
+  "optimized_positions": {
+    "30": {
+      "object_name": "bread_bottom",
+      "xy": [
+        0.7324312073249728,
+        0.016776167656195214
+      ]
+    },
+    "31": {
+      "object_name": "beef_patty",
+      "xy": [
+        0.4395487075918286,
+        0.02239496271631629
+      ]
+    },
+    "32": {
+      "object_name": "tomato",
+      "xy": [
+        0.7202210032030173,
+        -0.12957484680016113
+      ]
+    },
+    "33": {
+      "object_name": "onion",
+      "xy": [
+        0.6151602706886803,
+        0.1676438518523227
+      ]
+    },
+    "34": {
+      "object_name": "cheese",
+      "xy": [
+        0.339497,
+        -0.047093621240261146
+      ]
+    },
+    "35": {
+      "object_name": "bread_top",
+      "xy": [
+        0.7749999999999999,
+        0.28807580012888967
+      ]
+    },
+    "36": {
+      "object_name": "lettuce",
+      "xy": [
+        0.7639131177474648,
+        -0.24500000000000002
+      ]
+    }
+  },
+  "plate_clearance_m": 0.02,
+  "plate_radius_m": 0.0,
+  "plate_xy": [
+    0.4,
+    -0.3
+  ],
+  "primary_goal_ids": [],
+  "proposal_sigma_m": 0.09,
+  "radii_m": [
+    0.035,
+    0.035,
+    0.035,
+    0.035,
+    0.049497,
+    0.035,
+    0.035
+  ],
+  "random_layout_diagnostics": {
+    "max_start_distance_m": 0.7037906592291482,
+    "mean_start_distance_m": 0.4458862176346235,
+    "min_surface_clearance_m": 0.026433678384788634
+  },
+  "robustness": {
+    "chance_penalty_weight": 1000000.0,
+    "closed_loop_max_duration_sec": 60.0,
+    "closed_loop_rerank_top_k": 0,
+    "closed_loop_rollouts_per_goal": 4,
+    "closed_loop_seed": 9101,
+    "closed_loop_user_direction_noise_rad": 0.15,
+    "closed_loop_user_pause_probability": 0.2,
+    "cvar_alpha": 0.2,
+    "cvar_weight": 0.8,
+    "minimum_samples_per_goal": 5,
+    "placement_max_m": 0.025,
+    "placement_samples": 0,
+    "placement_sigma_m": 0.01,
+    "required_valid_rate": 0.8,
+    "rerank_top_k": 100,
+    "selection_order": [
+      "meets_each_physical_component_and_intent_rate",
+      "minimum_component_intent_rate",
+      "intent_valid_rate",
+      "minimum_physical_component_valid_rate",
+      "physical_valid_rate",
+      "lower_tail_cvar",
+      "robust_fitness"
+    ]
+  },
+  "samples": 6000,
+  "scan_start_xy": [
+    0.452,
+    0.16
+  ],
+  "seed": 2026110225,
+  "separation_margin_reward_weight": 0.0,
+  "start_jitter_m": 0.02,
+  "start_region_radius_m": 0.0,
+  "start_region_samples": 0,
+  "start_xy": [
+    0.4,
+    -0.3
+  ],
+  "trajectory_horizon_mode": "distance",
+  "uniform_object_radius_m": 0.0
+}

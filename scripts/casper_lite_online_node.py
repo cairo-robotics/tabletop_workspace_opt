@@ -10,6 +10,7 @@ robot or modify the existing intent distribution.
 import json
 import math
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -18,11 +19,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 import cv2
+import numpy as np
 import rospy
 import yaml
 from cv_bridge import CvBridge
 from intera_core_msgs.msg import EndpointState
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, Joy
 from std_msgs.msg import Bool, Float32, Float32MultiArray, Int32MultiArray, String
 from vision_msgs.msg import Detection2DArray
 
@@ -46,6 +48,12 @@ class CasperLiteOnlineNode(object):
         self.end_effector_topic = str(
             rospy.get_param("~end_effector_topic", "/robot/limb/right/endpoint_state")
         ).strip()
+        self.joy_topic = str(rospy.get_param("~joy_topic", "joy")).strip()
+        self.joystick_direction_threshold = float(rospy.get_param("~joystick_direction_threshold", 0.10))
+        self.joystick_direction_x_axis = int(rospy.get_param("~joystick_direction_x_axis", 1))
+        self.joystick_direction_y_axis = int(rospy.get_param("~joystick_direction_y_axis", 0))
+        self.joystick_direction_x_sign = float(rospy.get_param("~joystick_direction_x_sign", 1.0))
+        self.joystick_direction_y_sign = float(rospy.get_param("~joystick_direction_y_sign", 1.0))
         self.candidates_topic = str(rospy.get_param("~candidates_topic", "/hybrid_grasp_registry/detections")).strip()
         self.allowed_ids_topic = str(rospy.get_param("~allowed_ids_topic", "/task_context/allowed_tag_ids")).strip()
         self.trial_context_topic = str(rospy.get_param("~trial_context_topic", "/user_study/trial_context")).strip()
@@ -76,30 +84,48 @@ class CasperLiteOnlineNode(object):
             )
         )
         self.timeout_sec = float(rospy.get_param("~timeout_sec", 12.0))
-        self.min_trigger_interval_sec = float(rospy.get_param("~min_trigger_interval_sec", 2.0))
-        self.min_displacement_m = float(rospy.get_param("~min_displacement_m", 0.02))
+        self.min_trigger_interval_sec = float(rospy.get_param("~min_trigger_interval_sec", 1.0))
+        self.queue_latest_when_busy = _parse_bool(rospy.get_param("~queue_latest_when_busy", True))
+        self.min_displacement_m = float(rospy.get_param("~min_displacement_m", 0.015))
         self.trajectory_history_sec = float(rospy.get_param("~trajectory_history_sec", 3.0))
         self.trajectory_history_max_points = int(rospy.get_param("~trajectory_history_max_points", 20))
+        self.trajectory_sample_period_sec = float(rospy.get_param("~trajectory_sample_period_sec", 0.10))
         self.save_image_width = int(rospy.get_param("~save_image_width", 384))
         self.jpeg_quality = int(rospy.get_param("~jpeg_quality", 70))
-        self.self_consistency_k = int(rospy.get_param("~self_consistency_k", 1))
-        self.agreement_threshold = int(rospy.get_param("~agreement_threshold", 1))
+        self.self_consistency_k = int(rospy.get_param("~self_consistency_k", 3))
+        self.agreement_threshold = int(rospy.get_param("~agreement_threshold", 2))
+        self.early_stop_on_agreement = _parse_bool(rospy.get_param("~early_stop_on_agreement", True))
         self.confidence_threshold = float(rospy.get_param("~confidence_threshold", 0.0))
-        self.prompt_style = str(rospy.get_param("~prompt_style", "action_candidates")).strip().lower()
+        self.temporal_stability_enabled = _parse_bool(rospy.get_param("~temporal_stability_enabled", False))
+        self.temporal_stability_window = max(1, int(rospy.get_param("~temporal_stability_window", 1)))
+        self.temporal_stability_min_matches = max(1, int(rospy.get_param("~temporal_stability_min_matches", 1)))
+        self.temporal_bypass_on_unanimous = _parse_bool(rospy.get_param("~temporal_bypass_on_unanimous", True))
+        self.temporal_bypass_confidence_threshold = float(rospy.get_param("~temporal_bypass_confidence_threshold", 0.95))
+        self.prompt_style = str(rospy.get_param("~prompt_style", "realtime_motion")).strip().lower()
         self.prompt_geometry_mode = str(rospy.get_param("~prompt_geometry_mode", "relative_only")).strip().lower()
-        self.image_history_count = int(rospy.get_param("~image_history_count", 3))
+        self.image_history_count = int(rospy.get_param("~image_history_count", 5))
         self.task_history_count = int(rospy.get_param("~task_history_count", 6))
         self.enable_semantic_map = _parse_bool(rospy.get_param("~enable_semantic_map", True))
         self.semantic_map_size = int(rospy.get_param("~semantic_map_size", 512))
+        self.prompt_image_mode = str(rospy.get_param("~prompt_image_mode", "semantic_only")).strip().lower()
         self.visual_label_mode = str(rospy.get_param("~visual_label_mode", "id")).strip().lower()
         self.semantic_label_mode = str(rospy.get_param("~semantic_label_mode", "id")).strip().lower()
         self.wrist_candidate_marks = _parse_bool(rospy.get_param("~wrist_candidate_marks", False))
+        self.visual_trajectory_arrows = _parse_bool(rospy.get_param("~visual_trajectory_arrows", True))
         self.semantic_region_mode = str(rospy.get_param("~semantic_region_mode", "ellipse")).strip().lower()
-        self.trigger_on_top_goal_change = _parse_bool(rospy.get_param("~trigger_on_top_goal_change", True))
-        self.trigger_on_probability_crossing = _parse_bool(rospy.get_param("~trigger_on_probability_crossing", True))
-        self.trigger_on_selection = _parse_bool(rospy.get_param("~trigger_on_selection", True))
-        self.trigger_on_timer = _parse_bool(rospy.get_param("~trigger_on_timer", False))
-        self.timer_period_sec = float(rospy.get_param("~timer_period_sec", 3.0))
+        self.semantic_workspace_bounds = {
+            "x_min": float(rospy.get_param("~semantic_workspace_x_min", 0.20)),
+            "x_max": float(rospy.get_param("~semantic_workspace_x_max", 0.90)),
+            "y_min": float(rospy.get_param("~semantic_workspace_y_min", -0.40)),
+            "y_max": float(rospy.get_param("~semantic_workspace_y_max", 0.45)),
+        }
+        self.trigger_on_top_goal_change = _parse_bool(rospy.get_param("~trigger_on_top_goal_change", False))
+        self.trigger_on_probability_crossing = _parse_bool(rospy.get_param("~trigger_on_probability_crossing", False))
+        self.trigger_on_selection = _parse_bool(rospy.get_param("~trigger_on_selection", False))
+        self.trigger_on_timer = _parse_bool(rospy.get_param("~trigger_on_timer", True))
+        self.timer_period_sec = float(rospy.get_param("~timer_period_sec", 0.5))
+        self.max_observation_age_sec = float(rospy.get_param("~max_observation_age_sec", 6.0))
+        self.max_pose_drift_m = float(rospy.get_param("~max_pose_drift_m", 0.12))
         self.status_period_sec = float(rospy.get_param("~status_period_sec", 2.0))
         self.post_reset_cooldown_sec = float(rospy.get_param("~post_reset_cooldown_sec", 3.0))
         self.probability_crossing_threshold = float(rospy.get_param("~probability_crossing_threshold", 0.6))
@@ -115,17 +141,22 @@ class CasperLiteOnlineNode(object):
             self.log_path = ""
         self.bridge = CvBridge()
         self.lock = threading.RLock()
+        self.log_lock = threading.Lock()
         self.condition = threading.Condition()
         self.label_to_meta, self.tag_id_to_meta = self._load_object_map()
 
         self.latest_image = None
         self.latest_image_stamp = None
         self.latest_image_frame = ""
-        self.ee_history = deque()
+        self.latest_ee_position = {}
+        self.latest_ee_stamp_sec = None
+        self.ee_history = deque(maxlen=max(2, self.trajectory_history_max_points))
+        self.joystick_history = deque()
         self.observation_history = deque(maxlen=max(1, self.image_history_count))
         self.task_history = deque(maxlen=max(1, self.task_history_count))
         self.current_context = {}
         self.current_trial_key = ""
+        self.current_episode_key = ""
         self.candidate_labels = []
         self.candidate_poses = {}
         self.candidate_uv = {}
@@ -138,10 +169,17 @@ class CasperLiteOnlineNode(object):
         self.control_phase = "idle"
         self.pending_snapshot = None
         self.worker_busy = False
+        self.deferred_trigger_reason = ""
+        self.deferred_trigger_requested_wall_sec = None
+        self.recent_confident_intents = deque(maxlen=max(1, self.temporal_stability_window))
+        self.active_prediction_processes = set()
         self.last_trigger_at = 0.0
         self.last_status_reason = "starting"
         self.reset_generation = 0
+        self.next_request_id = 1
         self.suppress_until_sec = 0.0
+        self.last_published_prediction = None
+        self.motion_seen = False
 
         self.prediction_pub = rospy.Publisher("/casper_lite/prediction", String, queue_size=10)
         self.predicted_intent_pub = rospy.Publisher("/casper_lite/predicted_intent", String, queue_size=10)
@@ -151,6 +189,7 @@ class CasperLiteOnlineNode(object):
 
         rospy.Subscriber(self.image_topic, Image, self._image_cb, queue_size=1)
         rospy.Subscriber(self.end_effector_topic, EndpointState, self._ee_cb, queue_size=50)
+        rospy.Subscriber(self.joy_topic, Joy, self._joy_cb, queue_size=50)
         rospy.Subscriber(self.candidates_topic, Detection2DArray, self._candidates_cb, queue_size=1)
         rospy.Subscriber(self.allowed_ids_topic, Int32MultiArray, self._allowed_ids_cb, queue_size=1)
         rospy.Subscriber(self.trial_context_topic, String, self._trial_context_cb, queue_size=10)
@@ -231,8 +270,12 @@ class CasperLiteOnlineNode(object):
             return
         status = str(status or "").strip()
         if not status:
-            if event_name in ("auto_complete", "grasp_complete", "release_complete", "pour_complete"):
+            if event_name in ("grasp_complete", "release_complete", "pour_complete"):
                 status = "completed"
+            elif event_name == "auto_complete":
+                status = "stage_completed"
+            elif event_name == "auto_stalled":
+                status = "failed"
             elif event_name in ("confirm_cancel", "casper_confirm_reject"):
                 status = "cancelled"
             elif event_name in ("auto_start", "pour_start"):
@@ -261,6 +304,14 @@ class CasperLiteOnlineNode(object):
             for key in ("session_id", "participant_id", "condition_id", "block_id", "active_task_id", "active_step_id")
         )
 
+    def _episode_key(self, context):
+        if not context:
+            return ""
+        return "::".join(
+            str(context.get(key) or "").strip()
+            for key in ("session_id", "participant_id", "condition_id", "block_id", "active_task_id")
+        )
+
     def _image_cb(self, msg):
         try:
             image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
@@ -284,15 +335,47 @@ class CasperLiteOnlineNode(object):
             },
         }
         with self.lock:
+            self.latest_ee_position = dict(sample["ee_position"])
+            self.latest_ee_stamp_sec = now_sec
             if self.control_phase != "teleop":
                 return
             if time.time() < self.suppress_until_sec:
                 self.ee_history.clear()
+                self.joystick_history.clear()
+                self.motion_seen = False
                 return
+            if self.ee_history:
+                elapsed = now_sec - float(self.ee_history[-1].get("stamp", 0.0))
+                if elapsed < max(0.0, self.trajectory_sample_period_sec):
+                    return
             self.ee_history.append(sample)
             cutoff = now_sec - max(0.1, self.trajectory_history_sec)
             while self.ee_history and float(self.ee_history[0].get("stamp", 0.0)) < cutoff:
                 self.ee_history.popleft()
+
+    def _joy_cb(self, msg):
+        axes = list(msg.axes)
+        x = 0.0
+        y = 0.0
+        if 0 <= self.joystick_direction_x_axis < len(axes):
+            x = float(axes[self.joystick_direction_x_axis]) * self.joystick_direction_x_sign
+        if 0 <= self.joystick_direction_y_axis < len(axes):
+            y = float(axes[self.joystick_direction_y_axis]) * self.joystick_direction_y_sign
+        magnitude = math.sqrt(x * x + y * y)
+        now_sec = rospy.Time.now().to_sec()
+        sample = {
+            "stamp": now_sec,
+            "xy": [x, y],
+            "magnitude": magnitude,
+            "active": magnitude >= self.joystick_direction_threshold,
+        }
+        with self.lock:
+            if self.control_phase != "teleop":
+                return
+            self.joystick_history.append(sample)
+            cutoff = now_sec - max(0.1, self.trajectory_history_sec)
+            while self.joystick_history and float(self.joystick_history[0].get("stamp", 0.0)) < cutoff:
+                self.joystick_history.popleft()
 
     def _candidates_cb(self, msg):
         labels = []
@@ -338,11 +421,19 @@ class CasperLiteOnlineNode(object):
         should_reset = False
         with self.lock:
             next_key = self._trial_key(context)
+            next_episode_key = self._episode_key(context)
             if next_key != self.current_trial_key:
                 self.ee_history.clear()
+                self.joystick_history.clear()
                 self.observation_history.clear()
-                self.task_history.clear()
+                if next_episode_key != self.current_episode_key:
+                    self.task_history.clear()
                 self.pending_snapshot = None
+                self.deferred_trigger_reason = ""
+                self.deferred_trigger_requested_wall_sec = None
+                self.recent_confident_intents.clear()
+                self.last_published_prediction = None
+                self.motion_seen = False
                 self.reset_generation += 1
                 self.suppress_until_sec = time.time() + max(0.0, self.post_reset_cooldown_sec)
                 self.control_phase = "teleop" if next_key else "idle"
@@ -350,6 +441,7 @@ class CasperLiteOnlineNode(object):
                 should_reset = True
             self.current_context = context
             self.current_trial_key = next_key
+            self.current_episode_key = next_episode_key
         if should_reset:
             self._publish_reset_prediction("context_changed")
 
@@ -361,20 +453,79 @@ class CasperLiteOnlineNode(object):
         name = str(event.get("event") or "").strip().lower()
         if not name:
             return
+        confirmation_record = None
+        if name in ("casper_confirm_accept", "casper_confirm_reject"):
+            with self.lock:
+                prediction = dict(self.last_published_prediction or {})
+                try:
+                    event_stamp_sec = float(event.get("stamp") or time.time())
+                except (TypeError, ValueError):
+                    event_stamp_sec = time.time()
+                if prediction:
+                    publish_stamp_sec = float(
+                        prediction.get("prediction_publish_stamp_sec") or event_stamp_sec
+                    )
+                    observation_stamp_sec = float(
+                        prediction.get("observation_snapshot_stamp_sec") or publish_stamp_sec
+                    )
+                    event_candidate_id = str(event.get("tag_id") or "").strip()
+                    predicted_candidate_id = str(
+                        prediction.get("predicted_candidate_id") or ""
+                    ).strip()
+                    confirmation_record = {
+                        "record_type": "confirmation_event",
+                        "timestamp": datetime.fromtimestamp(event_stamp_sec).isoformat(),
+                        "event": name,
+                        "accepted": name == "casper_confirm_accept",
+                        "trial_key": str(self.current_trial_key or ""),
+                        "request_id": prediction.get("request_id"),
+                        "predicted_candidate_id": predicted_candidate_id,
+                        "event_candidate_id": event_candidate_id,
+                        "confirmation_matches_prediction": bool(
+                            event_candidate_id
+                            and predicted_candidate_id
+                            and event_candidate_id == predicted_candidate_id
+                        ),
+                        "prediction_publish_stamp_sec": publish_stamp_sec,
+                        "observation_snapshot_stamp_sec": observation_stamp_sec,
+                        "confirmation_stamp_sec": event_stamp_sec,
+                        "latency_sec_prediction_to_confirmation": max(
+                            0.0, event_stamp_sec - publish_stamp_sec
+                        ),
+                        "latency_sec_observation_to_confirmation": max(
+                            0.0, event_stamp_sec - observation_stamp_sec
+                        ),
+                    }
+                self.last_published_prediction = None
+        if confirmation_record is not None:
+            self._write_prediction_log(confirmation_record)
         if name in ("auto_start", "pour_start"):
             with self.lock:
                 grasp_label = str(event.get("grasp_id") or event.get("selected_grasp_label") or "").strip()
                 self._append_task_history_locked(name, grasp_label=grasp_label, status="started")
                 self.control_phase = "autonomous"
             return
-        if name in ("auto_complete", "grasp_complete", "release_complete", "pour_complete", "confirm_cancel"):
+        if name in (
+            "auto_complete",
+            "auto_stalled",
+            "grasp_complete",
+            "release_complete",
+            "pour_complete",
+            "confirm_cancel",
+        ):
             with self.lock:
                 grasp_label = str(event.get("grasp_id") or event.get("selected_grasp_label") or "").strip()
                 self._append_task_history_locked(name, grasp_label=grasp_label)
                 self.control_phase = "teleop" if self.current_trial_key else "idle"
                 self.ee_history.clear()
+                self.joystick_history.clear()
                 self.observation_history.clear()
+                self.motion_seen = False
                 self.pending_snapshot = None
+                self.deferred_trigger_reason = ""
+                self.deferred_trigger_requested_wall_sec = None
+                self.recent_confident_intents.clear()
+                self.last_published_prediction = None
                 self.reset_generation += 1
                 self.suppress_until_sec = time.time() + max(0.0, self.post_reset_cooldown_sec)
                 self.last_status_reason = "{}_reset_history".format(name)
@@ -458,6 +609,8 @@ class CasperLiteOnlineNode(object):
         return {
             "available": True,
             "num_points": len(points),
+            "start_stamp_sec": float(points[0]["stamp"]),
+            "end_stamp_sec": float(points[-1]["stamp"]),
             "duration_sec": duration,
             "start_xyz": start,
             "end_xyz": end,
@@ -465,13 +618,81 @@ class CasperLiteOnlineNode(object):
             "displacement_m": displacement,
         }
 
+    def _recent_motion_xy_locked(self, horizon_sec=1.0):
+        points = list(self.ee_history)
+        if len(points) < 2:
+            return None
+        end = points[-1]
+        cutoff = float(end.get("stamp", 0.0)) - max(0.1, float(horizon_sec))
+        start = points[0]
+        for point in points:
+            if float(point.get("stamp", 0.0)) >= cutoff:
+                start = point
+                break
+        start_pos = start.get("ee_position") or {}
+        end_pos = end.get("ee_position") or {}
+        if not all(axis in start_pos and axis in end_pos for axis in ("x", "y")):
+            return None
+        dx = float(end_pos["x"]) - float(start_pos["x"])
+        dy = float(end_pos["y"]) - float(start_pos["y"])
+        distance = math.sqrt(dx * dx + dy * dy)
+        if distance < 0.005:
+            return None
+        return {
+            "start_xy": [float(start_pos["x"]), float(start_pos["y"])],
+            "end_xy": [float(end_pos["x"]), float(end_pos["y"])],
+            "unit_xy": [dx / distance, dy / distance],
+            "displacement_xy_m": distance,
+            "duration_sec": max(0.0, float(end.get("stamp", 0.0)) - float(start.get("stamp", 0.0))),
+        }
+
+    def _joystick_summary_locked(self):
+        samples = list(self.joystick_history)
+        if not samples:
+            return {"available": False}
+        active = [sample for sample in samples if sample.get("active")]
+        mean_x = sum(float(sample["xy"][0]) for sample in active) / float(len(active)) if active else 0.0
+        mean_y = sum(float(sample["xy"][1]) for sample in active) / float(len(active)) if active else 0.0
+        mean_norm = math.sqrt(mean_x * mean_x + mean_y * mean_y)
+        latest = samples[-1]
+        return {
+            "available": True,
+            "samples": len(samples),
+            "active_fraction": float(len(active)) / float(len(samples)),
+            "currently_active": bool(latest.get("active")),
+            "latest_magnitude": float(latest.get("magnitude") or 0.0),
+            "mean_active_direction_xy": (
+                [mean_x / mean_norm, mean_y / mean_norm] if mean_norm > 1e-6 else [0.0, 0.0]
+            ),
+        }
+
     def _candidate_rows_locked(self, image_scale=1.0):
         labels = list(self.candidate_labels)
         if self.allowed_tag_ids:
-            filtered = [label for label in labels if label in self.allowed_tag_ids]
-            if filtered:
-                labels = filtered
+            labels = [label for label in labels if label in self.allowed_tag_ids]
+        step = str((self.current_context or {}).get("active_step_id") or "").strip().lower()
+        completed_pick_ids = {
+            str(item.get("candidate_id") or "").strip()
+            for item in self.task_history
+            if str(item.get("event") or "").strip().lower() == "grasp_complete"
+            and str(item.get("status") or "").strip().lower() == "completed"
+        }
+        feasible_labels = []
+        for label in labels:
+            meta = self.tag_id_to_meta.get(label, {})
+            category = str(meta.get("category") or "").strip().lower()
+            task = str(meta.get("task") or "").strip().lower()
+            is_destination = category == "destination" or task == "place"
+            if "place" in step and not is_destination:
+                continue
+            if any(token in step for token in ("select", "pick", "grasp")) and is_destination:
+                continue
+            if any(token in step for token in ("select", "pick", "grasp")) and label in completed_pick_ids:
+                continue
+            feasible_labels.append(label)
+        labels = feasible_labels
         gripper_xy = None
+        recent_motion = self._recent_motion_xy_locked()
         if self.ee_history:
             latest = self.ee_history[-1].get("ee_position") or {}
             if "x" in latest and "y" in latest:
@@ -493,6 +714,21 @@ class CasperLiteOnlineNode(object):
                     "distance_xy_m": distance_xy,
                     "direction_xy": [dx, dy],
                 }
+                if recent_motion is not None and distance_xy > 1e-6:
+                    motion_x, motion_y = recent_motion["unit_xy"]
+                    target_x = dx / distance_xy
+                    target_y = dy / distance_xy
+                    start_x, start_y = recent_motion["start_xy"]
+                    start_dx = float(position["x"]) - start_x
+                    start_dy = float(position["y"]) - start_y
+                    start_distance = math.sqrt(start_dx * start_dx + start_dy * start_dy)
+                    along = dx * motion_x + dy * motion_y
+                    lateral = abs(dx * motion_y - dy * motion_x)
+                    relative_to_gripper["recent_motion_alignment"] = motion_x * target_x + motion_y * target_y
+                    relative_to_gripper["recent_progress_m"] = start_distance - distance_xy
+                    relative_to_gripper["ahead_along_motion_m"] = along
+                    relative_to_gripper["lateral_from_motion_ray_m"] = lateral
+                    relative_to_gripper["behind_recent_motion"] = along < -0.01
             rows.append(
                 {
                     "candidate_id": label,
@@ -507,16 +743,24 @@ class CasperLiteOnlineNode(object):
                     "center_uv": [float(v) * float(image_scale) for v in self.candidate_uv.get(label, [])],
                 }
             )
+        distance_order = sorted(
+            rows,
+            key=lambda row: float((row.get("relative_to_gripper") or {}).get("distance_xy_m", 1e9)),
+        )
+        rank_by_id = {
+            str(row.get("candidate_id") or ""): idx
+            for idx, row in enumerate(distance_order, start=1)
+        }
         rows.sort(
             key=lambda row: (
-                float((row.get("relative_to_gripper") or {}).get("distance_xy_m", 1e9)),
-                int(row.get("candidate_id")) if str(row.get("candidate_id") or "").lstrip("-").isdigit() else 999999,
+                0 if str(row.get("candidate_id") or "").lstrip("-").isdigit() else 1,
+                int(row.get("candidate_id")) if str(row.get("candidate_id") or "").lstrip("-").isdigit() else str(row.get("candidate_id") or ""),
             )
         )
-        for idx, row in enumerate(rows, start=1):
+        for row in rows:
             rel = row.get("relative_to_gripper") or {}
             if rel:
-                rel["rank_by_distance"] = idx
+                rel["rank_by_distance"] = rank_by_id.get(str(row.get("candidate_id") or ""))
         return rows
 
     def _resized_image_locked(self):
@@ -530,15 +774,25 @@ class CasperLiteOnlineNode(object):
         height = max(1, int(round(float(image.shape[0]) * scale)))
         return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA), scale
 
-    def _trigger(self, reason):
+    def _trigger(self, reason, requested_wall_sec=None):
         now = time.time()
+        trigger_requested_wall_sec = (
+            float(requested_wall_sec) if requested_wall_sec is not None else now
+        )
         with self.lock:
             if self.worker_busy:
-                self.last_status_reason = "worker_busy"
+                if self.queue_latest_when_busy:
+                    self.deferred_trigger_reason = str(reason)
+                    self.deferred_trigger_requested_wall_sec = trigger_requested_wall_sec
+                    self.last_status_reason = "worker_busy_deferred {}".format(reason)
+                else:
+                    self.last_status_reason = "worker_busy"
                 return False
             suppress_left = self.suppress_until_sec - now
             if suppress_left > 0.0:
                 self.ee_history.clear()
+                self.joystick_history.clear()
+                self.motion_seen = False
                 self.last_status_reason = "post_reset_cooldown {:.1f}s".format(suppress_left)
                 return False
             if self.pending_snapshot is not None:
@@ -555,18 +809,28 @@ class CasperLiteOnlineNode(object):
                 return False
             trajectory = self._subsample_ee_history_locked()
             summary = self._trajectory_summary(trajectory)
-            if float(summary.get("displacement_m") or 0.0) < self.min_displacement_m:
+            displacement = float(summary.get("displacement_m") or 0.0)
+            if displacement >= self.min_displacement_m:
+                self.motion_seen = True
+            if not self.motion_seen:
                 self.last_status_reason = "displacement_low {:.3f}m min={:.3f}m".format(
-                    float(summary.get("displacement_m") or 0.0), self.min_displacement_m
+                    displacement, self.min_displacement_m
                 )
                 return False
             image, image_scale = self._resized_image_locked()
             if image is None:
                 self.last_status_reason = "image_resize_failed"
                 return False
+            candidate_rows = self._candidate_rows_locked(image_scale=image_scale)
+            if not candidate_rows:
+                self.last_status_reason = "no_allowed_candidates_for_phase"
+                return False
             self.last_trigger_at = now
             self.last_status_reason = "queued {}".format(reason)
+            request_id = self.next_request_id
+            self.next_request_id += 1
             self.pending_snapshot = {
+                "request_id": request_id,
                 "reason": str(reason),
                 "timestamp": datetime.now().isoformat(),
                 "stamp_sec": rospy.Time.now().to_sec(),
@@ -575,7 +839,13 @@ class CasperLiteOnlineNode(object):
                 "image_frame": self.latest_image_frame,
                 "trial_context": dict(self.current_context),
                 "trial_key": self.current_trial_key,
-                "candidates": self._candidate_rows_locked(image_scale=image_scale),
+                "candidates": candidate_rows,
+                "candidate_generation": {
+                    "method": "task_constrained_registry",
+                    "task_phase": str((self.current_context or {}).get("active_step_id") or ""),
+                    "allowed_candidate_ids": sorted(self.allowed_tag_ids),
+                    "output_candidate_ids": [str(item.get("candidate_id") or "") for item in candidate_rows],
+                },
                 "allowed_tag_ids": sorted(self.allowed_tag_ids),
                 "top_goal_label": self.top_goal_label,
                 "top_probability": self.top_probability,
@@ -586,17 +856,130 @@ class CasperLiteOnlineNode(object):
                 "control_phase": self.control_phase,
                 "trajectory_history": trajectory,
                 "trajectory_summary": summary,
+                "joystick_summary": self._joystick_summary_locked(),
                 "task_history": list(self.task_history),
+                "semantic_workspace_bounds": dict(self.semantic_workspace_bounds),
                 "_reset_generation": self.reset_generation,
+                "_candidate_signature": self._candidate_signature_locked(),
+                "_snapshot_wall_time_sec": now,
+                "_trigger_requested_wall_time_sec": trigger_requested_wall_sec,
+                "_queue_enqueued_wall_time_sec": time.time(),
             }
         with self.condition:
             self.condition.notify()
         return True
 
+    def _candidate_signature_locked(self):
+        return {
+            "candidate_ids": sorted(str(value) for value in self.candidate_labels),
+            "allowed_ids": sorted(str(value) for value in self.allowed_tag_ids),
+            "trial_key": str(self.current_trial_key or ""),
+        }
+
+    def _stale_prediction_reason_locked(self, row):
+        if int(row.get("_reset_generation", -1)) != int(self.reset_generation):
+            return "state_generation_changed"
+        if row.get("_candidate_signature") != self._candidate_signature_locked():
+            return "candidate_set_changed"
+        age_sec = time.time() - float(row.get("_snapshot_wall_time_sec") or time.time())
+        if self.max_observation_age_sec > 0.0 and age_sec > self.max_observation_age_sec:
+            return "observation_age {:.3f}s max={:.3f}s".format(age_sec, self.max_observation_age_sec)
+        snapshot_end = (row.get("trajectory_summary") or {}).get("end_xyz") or {}
+        current_end = (self.ee_history[-1].get("ee_position") if self.ee_history else {}) or {}
+        if snapshot_end and current_end and self.max_pose_drift_m > 0.0:
+            drift = math.sqrt(
+                sum(
+                    (float(current_end.get(axis, 0.0)) - float(snapshot_end.get(axis, 0.0))) ** 2
+                    for axis in ("x", "y", "z")
+                )
+            )
+            if drift > self.max_pose_drift_m:
+                return "pose_drift {:.3f}m max={:.3f}m".format(drift, self.max_pose_drift_m)
+        return ""
+
+    def _response_motion_locked(self, row):
+        snapshot_end = (row.get("trajectory_summary") or {}).get("end_xyz") or {}
+        current_end = dict(self.latest_ee_position or {})
+        drift_m = None
+        if snapshot_end and current_end:
+            drift_m = math.sqrt(
+                sum(
+                    (float(current_end.get(axis, 0.0)) - float(snapshot_end.get(axis, 0.0))) ** 2
+                    for axis in ("x", "y", "z")
+                )
+            )
+        return current_end, self.latest_ee_stamp_sec, drift_m
+
+    def _timing_payload(
+        self,
+        row,
+        worker_start_sec,
+        render_start_sec,
+        render_end_sec,
+        prompt_start_sec,
+        prompt_end_sec,
+        backend_start_sec,
+        backend_end_sec,
+        decision_ready_sec,
+        current_ee_position,
+        current_ee_stamp_sec,
+        pose_drift_m,
+    ):
+        trigger_requested_sec = float(
+            row.get("_trigger_requested_wall_time_sec")
+            or row.get("_snapshot_wall_time_sec")
+            or worker_start_sec
+        )
+        snapshot_sec = float(row.get("_snapshot_wall_time_sec") or worker_start_sec)
+        queue_sec = float(row.get("_queue_enqueued_wall_time_sec") or snapshot_sec)
+        image_stamp_sec = row.get("image_stamp_sec")
+        trajectory_end_stamp_sec = (row.get("trajectory_summary") or {}).get("end_stamp_sec")
+        try:
+            image_age_sec = max(0.0, snapshot_sec - float(image_stamp_sec))
+        except (TypeError, ValueError):
+            image_age_sec = None
+        try:
+            trajectory_age_sec = max(0.0, snapshot_sec - float(trajectory_end_stamp_sec))
+        except (TypeError, ValueError):
+            trajectory_age_sec = None
+        payload = {
+            "trigger_requested_stamp_sec": trigger_requested_sec,
+            "observation_snapshot_stamp_sec": snapshot_sec,
+            "image_capture_stamp_sec": image_stamp_sec,
+            "trajectory_end_stamp_sec": trajectory_end_stamp_sec,
+            "queue_enqueued_stamp_sec": queue_sec,
+            "worker_start_stamp_sec": worker_start_sec,
+            "render_start_stamp_sec": render_start_sec,
+            "render_end_stamp_sec": render_end_sec,
+            "prompt_start_stamp_sec": prompt_start_sec,
+            "prompt_end_stamp_sec": prompt_end_sec,
+            "backend_start_stamp_sec": backend_start_sec,
+            "backend_end_stamp_sec": backend_end_sec,
+            "decision_ready_stamp_sec": decision_ready_sec,
+            "response_ee_stamp_sec": current_ee_stamp_sec,
+            "response_ee_position": current_ee_position,
+            "snapshot_ee_position": (row.get("trajectory_summary") or {}).get("end_xyz") or {},
+            "pose_drift_during_inference_m": pose_drift_m,
+            "latency_sec_trigger_deferred_wait": max(0.0, snapshot_sec - trigger_requested_sec),
+            "latency_sec_image_at_snapshot": image_age_sec,
+            "latency_sec_trajectory_at_snapshot": trajectory_age_sec,
+            "latency_sec_queue_wait": max(0.0, worker_start_sec - queue_sec),
+            "latency_sec_visual_render": max(0.0, render_end_sec - render_start_sec),
+            "latency_sec_prompt_build": max(0.0, prompt_end_sec - prompt_start_sec),
+            "latency_sec_backend_wall": max(0.0, backend_end_sec - backend_start_sec),
+            "latency_sec_decision_postprocess": max(0.0, decision_ready_sec - backend_end_sec),
+            "latency_sec_observation_to_decision": max(0.0, decision_ready_sec - snapshot_sec),
+            "latency_sec_trigger_to_decision": max(0.0, decision_ready_sec - trigger_requested_sec),
+        }
+        return payload
+
     def _status_timer_cb(self, _event):
         with self.lock:
             if self.worker_busy:
-                reason = "worker_busy"
+                if self.deferred_trigger_reason:
+                    reason = "worker_busy_deferred {}".format(self.deferred_trigger_reason)
+                else:
+                    reason = "worker_busy"
             elif self.pending_snapshot is not None:
                 reason = "prediction_pending"
             elif self.latest_image is None:
@@ -607,12 +990,16 @@ class CasperLiteOnlineNode(object):
                 suppress_left = self.suppress_until_sec - time.time()
                 if suppress_left > 0.0:
                     self.ee_history.clear()
+                    self.joystick_history.clear()
+                    self.motion_seen = False
                     reason = "post_reset_cooldown {:.1f}s".format(suppress_left)
                 else:
                     trajectory = self._subsample_ee_history_locked()
                     summary = self._trajectory_summary(trajectory)
                     displacement = float(summary.get("displacement_m") or 0.0)
-                    if displacement < self.min_displacement_m:
+                    if displacement >= self.min_displacement_m:
+                        self.motion_seen = True
+                    if not self.motion_seen:
                         reason = "displacement_low {:.3f}m min={:.3f}m".format(displacement, self.min_displacement_m)
                     elif not self.trigger_on_timer:
                         reason = "ready_waiting_for_event timer_disabled"
@@ -633,6 +1020,7 @@ class CasperLiteOnlineNode(object):
             self.frame_dir,
             label_mode=self.visual_label_mode,
             draw_candidates=self.wrist_candidate_marks,
+            draw_trajectory=self.visual_trajectory_arrows,
         )
         if rendered_path:
             row["original_image_path"] = raw_path
@@ -640,27 +1028,134 @@ class CasperLiteOnlineNode(object):
             row["visual_prompting"] = {
                 "type": "casper_lite_overlay",
                 "candidate_marks": bool(self.wrist_candidate_marks),
-                "gripper_end_marker": True,
-                "trajectory_arrows": True,
+                "gripper_end_marker": bool(self.visual_trajectory_arrows),
+                "trajectory_arrows": bool(self.visual_trajectory_arrows),
                 "projection": "table_xy_affine_to_image",
                 "uses_center_uv_when_available": True,
             }
         if self.enable_semantic_map:
-            semantic_map_path = render_semantic_map(
-                row,
-                self.frame_dir,
-                size_px=self.semantic_map_size,
-                label_mode=self.semantic_label_mode,
-                region_mode=self.semantic_region_mode,
-            )
-            if semantic_map_path:
-                row["semantic_map_path"] = semantic_map_path
+            semantic_history_paths = []
+            trajectory = list(row.get("trajectory_history") or [])
+            frame_count = max(1, int(self.image_history_count))
+            if trajectory:
+                indices = sorted(
+                    set(int(round(value)) for value in np.linspace(0, len(trajectory) - 1, min(frame_count, len(trajectory))))
+                )
+            else:
+                indices = []
+            for frame_number, end_index in enumerate(indices, start=1):
+                frame_row = dict(row)
+                start_index = max(0, end_index - 14)
+                frame_row["trajectory_history"] = trajectory[start_index : end_index + 1]
+                frame_row["_line_no"] = frame_number
+                semantic_path = render_semantic_map(
+                    frame_row,
+                    self.frame_dir,
+                    size_px=self.semantic_map_size,
+                    label_mode=self.semantic_label_mode,
+                    region_mode=self.semantic_region_mode,
+                    draw_trajectory=self.visual_trajectory_arrows,
+                )
+                if semantic_path:
+                    semantic_history_paths.append(semantic_path)
+            if semantic_history_paths:
+                row["semantic_history_paths"] = semantic_history_paths
+                row["semantic_map_path"] = semantic_history_paths[-1]
                 row.setdefault("visual_prompting", {})
                 row["visual_prompting"]["semantic_topdown_map"] = True
                 row["visual_prompting"]["semantic_region_mode"] = self.semantic_region_mode
+                row["visual_prompting"]["semantic_temporal_frames"] = len(semantic_history_paths)
+        if self.prompt_image_mode in ("composite", "combined", "single"):
+            composite_path = self._write_composite_prompt_image(row)
+            if composite_path:
+                row["composite_image_path"] = composite_path
+                row.setdefault("visual_prompting", {})
+                row["visual_prompting"]["composite_prompt_image"] = True
         return row
 
-    def _episode_from_row(self, row, image_history_paths=None):
+    def _write_composite_prompt_image(self, row):
+        wrist_path = str(row.get("image_path") or "").strip()
+        semantic_path = str(row.get("semantic_map_path") or "").strip()
+        if not wrist_path or not semantic_path:
+            return ""
+        if not os.path.exists(wrist_path) or not os.path.exists(semantic_path):
+            return ""
+        wrist = cv2.imread(wrist_path, cv2.IMREAD_COLOR)
+        semantic = cv2.imread(semantic_path, cv2.IMREAD_COLOR)
+        if wrist is None or semantic is None:
+            return ""
+
+        target_h = max(1, min(384, max(int(wrist.shape[0]), int(semantic.shape[0]))))
+
+        def resize_to_height(image, height):
+            scale = float(height) / float(max(1, image.shape[0]))
+            width = max(1, int(round(float(image.shape[1]) * scale)))
+            return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+
+        wrist = resize_to_height(wrist, target_h)
+        semantic = resize_to_height(semantic, target_h)
+        gap = 8
+        label_h = 28
+        canvas_h = target_h + label_h
+        canvas_w = int(wrist.shape[1]) + gap + int(semantic.shape[1])
+        canvas = np.full((canvas_h, canvas_w, 3), 18, dtype=np.uint8)
+        canvas[label_h:, : wrist.shape[1]] = wrist
+        semantic_x = int(wrist.shape[1]) + gap
+        canvas[label_h:, semantic_x : semantic_x + semantic.shape[1]] = semantic
+        cv2.putText(
+            canvas,
+            "WRIST: auxiliary local view",
+            (8, 19),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.52,
+            (245, 245, 245),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            "TOP-DOWN: primary semantic map",
+            (semantic_x + 8, 19),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.52,
+            (245, 245, 245),
+            1,
+            cv2.LINE_AA,
+        )
+        root, _ext = os.path.splitext(wrist_path)
+        composite_path = "{}_composite.jpg".format(root)
+        ok = cv2.imwrite(composite_path, canvas, [int(cv2.IMWRITE_JPEG_QUALITY), int(self.jpeg_quality)])
+        return composite_path if ok else ""
+
+    def _prompt_image_paths_for_row_locked(self, row):
+        mode = str(self.prompt_image_mode or "separate").strip().lower()
+        wrist_path = str(row.get("image_path") or "").strip()
+        semantic_path = str(row.get("semantic_map_path") or "").strip()
+        composite_path = str(row.get("composite_image_path") or "").strip()
+        if mode in ("composite", "combined", "single"):
+            return [path for path in (composite_path, semantic_path, wrist_path) if path][:1], False
+        if mode in ("semantic_only", "map_only", "topdown_only"):
+            semantic_history = [
+                str(path)
+                for path in row.get("semantic_history_paths") or []
+                if str(path).strip()
+            ]
+            if semantic_history:
+                return semantic_history[-max(1, self.image_history_count):], False
+            return [semantic_path] if semantic_path else [], False
+        if mode in ("wrist_only", "camera_only"):
+            return [wrist_path] if wrist_path else [], False
+
+        image_history_paths = [
+            str(item.get("image_path") or "")
+            for item in list(self.observation_history)[-max(1, self.image_history_count):]
+            if str(item.get("image_path") or "").strip()
+        ]
+        if semantic_path:
+            image_history_paths.append(semantic_path)
+        return image_history_paths, True
+
+    def _episode_from_row(self, row, image_history_paths=None, include_semantic_map_path=True):
         context = row.get("trial_context") or {}
         task_id = str(context.get("active_task_id") or "casper_observation")
         step_id = str(context.get("active_step_id") or "")
@@ -672,8 +1167,9 @@ class CasperLiteOnlineNode(object):
             "scene_id": task_id,
             "view_id": str(row.get("reason") or "online"),
             "image_path": str(row.get("image_path") or ""),
-            "semantic_map_path": str(row.get("semantic_map_path") or ""),
+            "semantic_map_path": str(row.get("semantic_map_path") or "") if include_semantic_map_path else "",
             "image_history_paths": list(image_history_paths or []),
+            "prompt_image_mode": self.prompt_image_mode,
             "prompt_style": self.prompt_style,
             "prompt_geometry_mode": self.prompt_geometry_mode,
             "instruction": instruction,
@@ -682,6 +1178,7 @@ class CasperLiteOnlineNode(object):
             "slot_assignment": {},
             "trajectory_history": row.get("trajectory_history") or [],
             "trajectory_summary": row.get("trajectory_summary") or {},
+            "joystick_summary": row.get("joystick_summary") or {},
             "task_history": row.get("task_history") or [],
             "candidates": row.get("candidates") or [],
         }
@@ -703,28 +1200,35 @@ class CasperLiteOnlineNode(object):
         env.setdefault("PYTHONIOENCODING", "utf-8")
         env.setdefault("LC_ALL", "C.UTF-8")
         env.setdefault("LANG", "C.UTF-8")
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             self.predict_command,
-            input=prompt,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
             encoding="utf-8",
             env=env,
             shell=True,
-            timeout=self.timeout_sec,
+            start_new_session=True,
         )
+        with self.lock:
+            self.active_prediction_processes.add(proc)
+        try:
+            stdout, stderr = proc.communicate(input=prompt, timeout=self.timeout_sec)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+            raise RuntimeError("prediction timeout after {:.1f}s stderr={}".format(self.timeout_sec, str(stderr).strip()))
+        finally:
+            with self.lock:
+                self.active_prediction_processes.discard(proc)
         valid_ids = [str(row.get("candidate_id") or "") for row in episode["candidates"]]
-        valid_ids.append("no_intent")
-        parsed = parse_model_response(proc.stdout, valid_ids)
-        if str(parsed.get("intent_id") or "").strip() == "no_intent":
-            parsed["intent_id"] = ""
-            parsed["reason"] = "no_intent: {}".format(parsed.get("reason") or "insufficient evidence")
+        parsed = parse_model_response(stdout, valid_ids)
         parsed["returncode"] = int(proc.returncode)
-        parsed["stderr"] = proc.stderr.strip()
-        parsed["stdout"] = proc.stdout.strip()
+        parsed["stderr"] = str(stderr or "").strip()
+        parsed["stdout"] = str(stdout or "").strip()
         if proc.returncode != 0 and not parsed.get("intent_id"):
-            parsed["reason"] = parsed.get("reason") or "prediction_failed rc={} stderr={}".format(proc.returncode, proc.stderr.strip())
+            parsed["reason"] = parsed.get("reason") or "prediction_failed rc={} stderr={}".format(proc.returncode, str(stderr or "").strip())
         return parsed
 
     def _run_prediction_with_latency(self, episode, prompt):
@@ -744,12 +1248,51 @@ class CasperLiteOnlineNode(object):
         pred["latency_sec"] = time.time() - start
         return pred
 
+    def _kill_active_prediction_processes(self):
+        with self.lock:
+            processes = list(self.active_prediction_processes)
+        for proc in processes:
+            try:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+            except Exception:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+
     def _run_self_consistency_predictions(self, episode, prompt):
         k = max(1, int(self.self_consistency_k))
         batch_start = time.time()
         if k == 1:
             predictions = [self._run_prediction_with_latency(episode, prompt)]
+            early_stopped = False
+        elif self.early_stop_on_agreement:
+            predictions = []
+            early_stopped = False
+            pool = ThreadPoolExecutor(max_workers=k)
+            futures = [pool.submit(self._run_prediction_with_latency, episode, prompt) for _ in range(k)]
+            try:
+                for future in as_completed(futures):
+                    predictions.append(future.result())
+                    votes = Counter(str(p.get("intent_id") or "") for p in predictions if p.get("intent_id"))
+                    if not votes:
+                        continue
+                    _intent_id, vote_count = votes.most_common(1)[0]
+                    if vote_count >= self.agreement_threshold:
+                        early_stopped = True
+                        break
+            finally:
+                if early_stopped:
+                    for future in futures:
+                        if not future.done():
+                            future.cancel()
+                    self._kill_active_prediction_processes()
+                    pool.shutdown(wait=False)
+                else:
+                    pool.shutdown(wait=True)
         else:
+            early_stopped = False
             predictions = []
             with ThreadPoolExecutor(max_workers=k) as pool:
                 futures = [pool.submit(self._run_prediction_with_latency, episode, prompt) for _ in range(k)]
@@ -757,7 +1300,84 @@ class CasperLiteOnlineNode(object):
                     predictions.append(future.result())
         batch_latency = time.time() - batch_start
         latencies = [float(pred.get("latency_sec") or 0.0) for pred in predictions]
-        return predictions, latencies, batch_latency
+        return predictions, latencies, batch_latency, early_stopped
+
+    def _update_temporal_stability_locked(self, intent_id, self_consistency_confident, vote_count, model_confidence):
+        window = max(1, int(self.temporal_stability_window))
+        min_matches = max(1, min(window, int(self.temporal_stability_min_matches)))
+        if self.recent_confident_intents.maxlen != window:
+            recent = list(self.recent_confident_intents)[-window:]
+            self.recent_confident_intents = deque(recent, maxlen=window)
+
+        stable_id = str(intent_id or "").strip() if self_consistency_confident else ""
+        self.recent_confident_intents.append(stable_id)
+        recent = list(self.recent_confident_intents)
+        count = sum(1 for value in recent if stable_id and value == stable_id)
+        if not self.temporal_stability_enabled:
+            return {
+                "enabled": False,
+                "confident": True,
+                "count": count,
+                "window": window,
+                "min_matches": min_matches,
+                "recent": recent,
+                "reason": "disabled",
+            }
+        if (
+            self.temporal_bypass_on_unanimous
+            and stable_id
+            and self_consistency_confident
+            and int(vote_count) >= max(1, int(self.self_consistency_k))
+            and float(model_confidence) >= float(self.temporal_bypass_confidence_threshold)
+        ):
+            return {
+                "enabled": True,
+                "confident": True,
+                "count": count,
+                "window": window,
+                "min_matches": min_matches,
+                "recent": recent,
+                "reason": "unanimous_bypass",
+            }
+        if not stable_id:
+            return {
+                "enabled": True,
+                "confident": False,
+                "count": 0,
+                "window": window,
+                "min_matches": min_matches,
+                "recent": recent,
+                "reason": "self_consistency_or_intent_missing",
+            }
+        if len(recent) < min_matches:
+            return {
+                "enabled": True,
+                "confident": False,
+                "count": count,
+                "window": window,
+                "min_matches": min_matches,
+                "recent": recent,
+                "reason": "stability_history_short",
+            }
+        if count < min_matches:
+            return {
+                "enabled": True,
+                "confident": False,
+                "count": count,
+                "window": window,
+                "min_matches": min_matches,
+                "recent": recent,
+                "reason": "intent_not_temporally_stable",
+            }
+        return {
+            "enabled": True,
+            "confident": True,
+            "count": count,
+            "window": window,
+            "min_matches": min_matches,
+            "recent": recent,
+            "reason": "stable",
+        }
 
     def _worker_loop(self):
         while not rospy.is_shutdown():
@@ -769,26 +1389,36 @@ class CasperLiteOnlineNode(object):
                 if snapshot is None:
                     continue
                 self.worker_busy = True
+            worker_start_sec = time.time()
+            processing_phase = "visual_render"
             try:
+                render_start_sec = time.time()
                 row = self._write_visual_prompt(snapshot)
+                render_end_sec = time.time()
+                processing_phase = "prompt_build"
+                prompt_start_sec = time.time()
                 with self.lock:
                     self.observation_history.append(row)
-                    image_history_paths = [
-                        str(item.get("image_path") or "")
-                        for item in list(self.observation_history)[-max(1, self.image_history_count):]
-                        if str(item.get("image_path") or "").strip()
-                    ]
-                    semantic_map_path = str(row.get("semantic_map_path") or "").strip()
-                    if semantic_map_path:
-                        image_history_paths.append(semantic_map_path)
-                episode = self._episode_from_row(row, image_history_paths=image_history_paths)
+                    image_history_paths, include_semantic_map_path = self._prompt_image_paths_for_row_locked(row)
+                episode = self._episode_from_row(
+                    row,
+                    image_history_paths=image_history_paths,
+                    include_semantic_map_path=include_semantic_map_path,
+                )
                 prompt = build_prompt(episode)
-                predictions, latencies, batch_latency_sec = self._run_self_consistency_predictions(episode, prompt)
+                prompt_end_sec = time.time()
+                processing_phase = "vlm_backend"
+                backend_start_sec = time.time()
+                predictions, latencies, batch_latency_sec, early_stopped = self._run_self_consistency_predictions(episode, prompt)
+                backend_end_sec = time.time()
+                processing_phase = "decision_postprocess"
                 votes = Counter(str(p.get("intent_id") or "") for p in predictions if p.get("intent_id"))
                 intent_id, vote_count = ("", 0) if not votes else votes.most_common(1)[0]
                 agreement = float(vote_count) / float(max(1, self.self_consistency_k))
-                model_confidence = max([float(p.get("confidence") or 0.0) for p in predictions if p.get("intent_id") == intent_id] or [0.0])
-                confident = vote_count >= self.agreement_threshold and model_confidence >= self.confidence_threshold
+                reported_model_confidence = max(
+                    [float(p.get("confidence") or 0.0) for p in predictions if p.get("intent_id") == intent_id] or [0.0]
+                )
+                self_consistency_confident = vote_count >= self.agreement_threshold
                 online_candidate_id = self._candidate_id_for_grasp_label(row.get("top_goal_label"))
                 agrees = bool(intent_id and online_candidate_id and intent_id == online_candidate_id)
                 failure_reasons = [
@@ -796,23 +1426,98 @@ class CasperLiteOnlineNode(object):
                     for p in predictions
                     if not p.get("intent_id") and str(p.get("reason") or "").strip()
                 ]
+                decision_ready_sec = time.time()
+                with self.lock:
+                    stale_reason = self._stale_prediction_reason_locked(row)
+                    current_ee_position, current_ee_stamp_sec, pose_drift_m = self._response_motion_locked(row)
+                    if stale_reason:
+                        self.last_status_reason = "stale_prediction_dropped {}".format(stale_reason)
+                        temporal_gate = None
+                    else:
+                        temporal_gate = self._update_temporal_stability_locked(
+                            intent_id,
+                            self_consistency_confident,
+                            vote_count,
+                            agreement,
+                        )
+                timing = self._timing_payload(
+                    row,
+                    worker_start_sec,
+                    render_start_sec,
+                    render_end_sec,
+                    prompt_start_sec,
+                    prompt_end_sec,
+                    backend_start_sec,
+                    backend_end_sec,
+                    decision_ready_sec,
+                    current_ee_position,
+                    current_ee_stamp_sec,
+                    pose_drift_m,
+                )
+                if stale_reason:
+                    self._write_prediction_log(
+                        {
+                            "record_type": "prediction_dropped",
+                            "timestamp": datetime.fromtimestamp(decision_ready_sec).isoformat(),
+                            "request_id": row.get("request_id"),
+                            "trigger_reason": row.get("reason"),
+                            "trial_key": row.get("trial_key"),
+                            "task_type": episode.get("task_type"),
+                            "predicted_candidate_id": intent_id,
+                            "self_consistency_agreement": vote_count,
+                            "self_consistency_confidence": agreement,
+                            "confident": bool(self_consistency_confident),
+                            "drop_reason": stale_reason,
+                            "trajectory_summary": episode.get("trajectory_summary") or {},
+                            "candidates": episode.get("candidates") or [],
+                            "timing": timing,
+                            "observation_snapshot_stamp_sec": timing["observation_snapshot_stamp_sec"],
+                            "decision_ready_stamp_sec": timing["decision_ready_stamp_sec"],
+                            "latency_sec_observation_to_decision": timing["latency_sec_observation_to_decision"],
+                            "pose_drift_during_inference_m": timing["pose_drift_during_inference_m"],
+                        }
+                    )
+                    self.status_pub.publish(
+                        String("stale_prediction_dropped reason={}".format(stale_reason))
+                    )
+                    continue
+                confident = bool(self_consistency_confident and temporal_gate.get("confident"))
                 result = {
+                    "record_type": "prediction",
                     "timestamp": datetime.now().isoformat(),
+                    "request_id": row.get("request_id"),
                     "trigger_reason": row.get("reason"),
                     "trial_key": row.get("trial_key"),
                     "task_type": episode.get("task_type"),
                     "image_path": row.get("image_path"),
                     "semantic_map_path": row.get("semantic_map_path"),
+                    "composite_image_path": row.get("composite_image_path"),
                     "image_history_paths": image_history_paths,
+                    "prompt_image_mode": self.prompt_image_mode,
                     "prompt_style": self.prompt_style,
                     "prompt_geometry_mode": self.prompt_geometry_mode,
                     "prompt": prompt,
                     "candidates": episode.get("candidates") or [],
+                    "candidate_generation": row.get("candidate_generation") or {},
+                    "trajectory_summary": episode.get("trajectory_summary") or {},
+                    "joystick_summary": episode.get("joystick_summary") or {},
                     "task_history": episode.get("task_history") or [],
                     "predicted_candidate_id": intent_id,
-                    "model_confidence": model_confidence,
+                    # CASPER confidence is vote agreement, not the VLM's self-reported score.
+                    "model_confidence": agreement,
+                    "reported_model_confidence": reported_model_confidence,
                     "self_consistency_agreement": vote_count,
                     "self_consistency_confidence": agreement,
+                    "self_consistency_early_stop": bool(early_stopped),
+                    "self_consistency_confident": bool(self_consistency_confident),
+                    "temporal_stability_enabled": bool(temporal_gate.get("enabled")),
+                    "temporal_stability_count": int(temporal_gate.get("count") or 0),
+                    "temporal_stability_window": int(temporal_gate.get("window") or 1),
+                    "temporal_stability_min_matches": int(temporal_gate.get("min_matches") or 1),
+                    "temporal_stability_recent": list(temporal_gate.get("recent") or []),
+                    "temporal_bypass_on_unanimous": bool(self.temporal_bypass_on_unanimous),
+                    "temporal_bypass_confidence_threshold": float(self.temporal_bypass_confidence_threshold),
+                    "confidence_gate_reason": str(temporal_gate.get("reason") or ""),
                     "confident": bool(confident),
                     "top_goal_label": row.get("top_goal_label"),
                     "top_goal_candidate_id": online_candidate_id,
@@ -822,18 +1527,46 @@ class CasperLiteOnlineNode(object):
                     "latency_sec_wall": batch_latency_sec,
                     "latency_sec_api_sum": sum(latencies),
                     "latency_sec_api_max": max(latencies or [0.0]),
+                    "timing": timing,
+                    "observation_snapshot_stamp_sec": timing["observation_snapshot_stamp_sec"],
+                    "image_capture_stamp_sec": timing["image_capture_stamp_sec"],
+                    "decision_ready_stamp_sec": timing["decision_ready_stamp_sec"],
+                    "prediction_response_stamp_sec": timing["decision_ready_stamp_sec"],
+                    "latency_sec_queue_wait": timing["latency_sec_queue_wait"],
+                    "latency_sec_visual_render": timing["latency_sec_visual_render"],
+                    "latency_sec_prompt_build": timing["latency_sec_prompt_build"],
+                    "latency_sec_backend_wall": timing["latency_sec_backend_wall"],
+                    "latency_sec_decision_postprocess": timing["latency_sec_decision_postprocess"],
+                    "latency_sec_observation_to_decision": timing["latency_sec_observation_to_decision"],
+                    "latency_sec_trigger_to_decision": timing["latency_sec_trigger_to_decision"],
+                    "pose_drift_during_inference_m": timing["pose_drift_during_inference_m"],
+                    "observation_age_sec": timing["latency_sec_observation_to_decision"],
                     "prediction_failed": not bool(intent_id),
                     "failure_reason": failure_reasons[0] if failure_reasons else "",
                     "raw_predictions": predictions,
                 }
+                publish_stamp_sec = time.time()
+                timing["prediction_publish_stamp_sec"] = publish_stamp_sec
+                timing["latency_sec_decision_to_publish"] = max(0.0, publish_stamp_sec - decision_ready_sec)
+                timing["latency_sec_end_to_end"] = max(
+                    0.0, publish_stamp_sec - float(timing["trigger_requested_stamp_sec"])
+                )
+                result["prediction_publish_stamp_sec"] = publish_stamp_sec
+                result["latency_sec_decision_to_publish"] = timing["latency_sec_decision_to_publish"]
+                result["latency_sec_end_to_end"] = timing["latency_sec_end_to_end"]
                 with self.lock:
-                    if int(row.get("_reset_generation", -1)) != int(self.reset_generation):
-                        self.last_status_reason = "stale_prediction_dropped"
-                        continue
+                    if intent_id and confident:
+                        self.last_published_prediction = {
+                            "request_id": row.get("request_id"),
+                            "predicted_candidate_id": intent_id,
+                            "prediction_publish_stamp_sec": publish_stamp_sec,
+                            "observation_snapshot_stamp_sec": timing["observation_snapshot_stamp_sec"],
+                            "trial_key": row.get("trial_key"),
+                        }
                 self._write_prediction_log(result)
                 self.prediction_pub.publish(json.dumps(result, sort_keys=True))
                 self.predicted_intent_pub.publish(String(intent_id))
-                self.confidence_pub.publish(Float32(model_confidence))
+                self.confidence_pub.publish(Float32(agreement))
                 self.agreement_pub.publish(Bool(agrees))
                 if not intent_id:
                     self.status_pub.publish(
@@ -846,26 +1579,73 @@ class CasperLiteOnlineNode(object):
                     )
                 else:
                     self.status_pub.publish(
-                        String("ok confident={} intent={} latency={:.3f}".format(confident, intent_id, batch_latency_sec))
+                        String(
+                            "ok confident={} intent={} latency={:.3f} gate={}".format(
+                                confident,
+                                intent_id,
+                                batch_latency_sec,
+                                result["confidence_gate_reason"] or "none",
+                            )
+                        )
                     )
             except Exception as exc:
+                error_stamp_sec = time.time()
+                snapshot_sec = float(
+                    snapshot.get("_snapshot_wall_time_sec") or worker_start_sec
+                )
+                trigger_sec = float(
+                    snapshot.get("_trigger_requested_wall_time_sec") or snapshot_sec
+                )
+                self._write_prediction_log(
+                    {
+                        "record_type": "prediction_error",
+                        "timestamp": datetime.fromtimestamp(error_stamp_sec).isoformat(),
+                        "request_id": snapshot.get("request_id"),
+                        "trigger_reason": snapshot.get("reason"),
+                        "trial_key": snapshot.get("trial_key"),
+                        "processing_phase": processing_phase,
+                        "error": str(exc),
+                        "observation_snapshot_stamp_sec": snapshot_sec,
+                        "error_stamp_sec": error_stamp_sec,
+                        "latency_sec_observation_to_error": max(
+                            0.0, error_stamp_sec - snapshot_sec
+                        ),
+                        "latency_sec_trigger_to_error": max(
+                            0.0, error_stamp_sec - trigger_sec
+                        ),
+                    }
+                )
                 rospy.logwarn("[casper_lite_online] prediction failed: %s", exc)
                 self.status_pub.publish(String("prediction_failed: {}".format(exc)))
             finally:
+                deferred_reason = ""
+                deferred_requested_wall_sec = None
                 with self.lock:
                     self.worker_busy = False
+                    if self.queue_latest_when_busy and self.deferred_trigger_reason:
+                        deferred_reason = self.deferred_trigger_reason
+                        deferred_requested_wall_sec = self.deferred_trigger_requested_wall_sec
+                        self.deferred_trigger_reason = ""
+                        self.deferred_trigger_requested_wall_sec = None
+                if deferred_reason and not rospy.is_shutdown():
+                    self._trigger(
+                        "deferred_{}".format(deferred_reason),
+                        requested_wall_sec=deferred_requested_wall_sec,
+                    )
 
     def _write_prediction_log(self, result):
         if self.log_handle is None:
             return
-        self.log_handle.write(json.dumps(result, sort_keys=True) + "\n")
-        self.log_handle.flush()
+        with self.log_lock:
+            self.log_handle.write(json.dumps(result, sort_keys=True) + "\n")
+            self.log_handle.flush()
 
     def _shutdown(self):
         if self.log_handle is not None:
             try:
-                self.log_handle.flush()
-                self.log_handle.close()
+                with self.log_lock:
+                    self.log_handle.flush()
+                    self.log_handle.close()
             except Exception:
                 pass
 

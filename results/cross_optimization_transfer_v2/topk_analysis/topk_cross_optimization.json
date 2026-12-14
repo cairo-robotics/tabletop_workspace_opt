@@ -1,0 +1,237 @@
+{
+  "analysis": "top-k strategy transfer using disjoint selection/evaluation repetitions",
+  "bayesian_vs_pomdp_layout_intent_rank_spearman": 0.8830850915851571,
+  "ci_note": "95% nonparametric episode-bootstrap intervals",
+  "evaluation_repetitions": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "matrix": {
+    "bayesian": {
+      "bayesian": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 17.667505381621133,
+          "ci95_low": 15.557477736826874,
+          "mean": 16.59457443274887,
+          "sd": 9.1010703128287
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 4.11703571428571,
+          "ci95_low": 2.8124955357142833,
+          "mean": 3.431071428571426,
+          "sd": 5.633204388220569
+        },
+        "intent_correct": {
+          "ci95_high": 0.975,
+          "ci95_low": 0.9214285714285714,
+          "mean": 0.95,
+          "sd": 0.21833518016127718
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.04901122958173655,
+          "ci95_low": 0.03462896766178894,
+          "mean": 0.041603854130192665,
+          "sd": 0.06240499537033412
+        }
+      },
+      "pomdp": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 16.68798412475698,
+          "ci95_low": 14.779930445457854,
+          "mean": 15.730367803062563,
+          "sd": 8.166843052403339
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 4.6080758928571415,
+          "ci95_low": 3.1703303571428556,
+          "mean": 3.8467857142857125,
+          "sd": 6.202357369836437
+        },
+        "intent_correct": {
+          "ci95_high": 0.9535714285714286,
+          "ci95_low": 0.8928571428571429,
+          "mean": 0.925,
+          "sd": 0.2638629491118041
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.05445798808365869,
+          "ci95_low": 0.03860437395130411,
+          "mean": 0.046304690205581284,
+          "sd": 0.06970453688377737
+        }
+      }
+    },
+    "general_observability": {
+      "bayesian": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 16.714706103954757,
+          "ci95_low": 14.663514496270107,
+          "mean": 15.669167967718664,
+          "sd": 8.723370402525722
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 5.270950892857142,
+          "ci95_low": 3.4428169642857145,
+          "mean": 4.33,
+          "sd": 8.040163071867525
+        },
+        "intent_correct": {
+          "ci95_high": 0.9178571428571428,
+          "ci95_low": 0.8428571428571429,
+          "mean": 0.8821428571428571,
+          "sd": 0.32301621898377564
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.05926129819228736,
+          "ci95_low": 0.042807206800490175,
+          "mean": 0.050962715201791194,
+          "sd": 0.0704135511790795
+        }
+      },
+      "pomdp": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 15.945650310371326,
+          "ci95_low": 14.077931068826652,
+          "mean": 14.9672273920109,
+          "sd": 7.951819676930897
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 5.760727678571428,
+          "ci95_low": 3.801602678571428,
+          "mean": 4.746964285714286,
+          "sd": 8.55452361408588
+        },
+        "intent_correct": {
+          "ci95_high": 0.9071428571428571,
+          "ci95_low": 0.8321428571428572,
+          "mean": 0.8714285714285714,
+          "sd": 0.3353243151239767
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.06280334466918423,
+          "ci95_low": 0.04565443192221711,
+          "mean": 0.05401034545406155,
+          "sd": 0.07390923058854765
+        }
+      }
+    },
+    "pomdp": {
+      "bayesian": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 17.31686192360847,
+          "ci95_low": 15.235806957154518,
+          "mean": 16.269001396633918,
+          "sd": 8.917169898289776
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 4.507705357142856,
+          "ci95_low": 3.0037232142857127,
+          "mean": 3.716785714285712,
+          "sd": 6.610215594427545
+        },
+        "intent_correct": {
+          "ci95_high": 0.9607142857142857,
+          "ci95_low": 0.9071428571428571,
+          "mean": 0.9357142857142857,
+          "sd": 0.24570035326484582
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.05041156551898643,
+          "ci95_low": 0.03565481065976361,
+          "mean": 0.042880958218204764,
+          "sd": 0.06350116556922229
+        }
+      },
+      "pomdp": {
+        "episodes": 280,
+        "failure_capped_completion_sec": {
+          "ci95_high": 16.43613815037234,
+          "ci95_low": 14.581340180068686,
+          "mean": 15.49220113027874,
+          "sd": 8.046223353080237
+        },
+        "first_correct_confident_sec_capped": {
+          "ci95_high": 5.180116071428569,
+          "ci95_low": 3.4480178571428555,
+          "mean": 4.2783928571428556,
+          "sd": 7.3850854196241995
+        },
+        "intent_correct": {
+          "ci95_high": 0.9428571428571428,
+          "ci95_low": 0.875,
+          "mean": 0.9107142857142857,
+          "sd": 0.28566627860889526
+        },
+        "wrong_confident_fraction": {
+          "ci95_high": 0.05668784585267243,
+          "ci95_low": 0.040295343477668194,
+          "mean": 0.048381556549864355,
+          "sd": 0.07034019421926511
+        }
+      }
+    }
+  },
+  "schema_version": 1,
+  "selection_repetitions": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "selection_rule": [
+    "maximize intent correctness",
+    "then minimize first-correct-confidence time (failure capped)",
+    "then minimize wrong-confident fraction"
+  ],
+  "top_k": 10,
+  "top_k_overlap_count": {
+    "bayesian__general_observability": 4,
+    "bayesian__pomdp": 7,
+    "pomdp__general_observability": 4
+  },
+  "top_layouts": {
+    "bayesian": [
+      "random_7cm_048",
+      "random_7cm_098",
+      "random_7cm_036",
+      "random_7cm_018",
+      "random_7cm_025",
+      "random_7cm_043",
+      "random_7cm_084",
+      "random_7cm_056",
+      "random_7cm_033",
+      "random_7cm_054"
+    ],
+    "general_observability": [
+      "random_7cm_037",
+      "random_7cm_036",
+      "random_7cm_098",
+      "random_7cm_056",
+      "random_7cm_011",
+      "random_7cm_025",
+      "random_7cm_032",
+      "random_7cm_024",
+      "random_7cm_089",
+      "random_7cm_085"
+    ],
+    "pomdp": [
+      "random_7cm_036",
+      "random_7cm_025",
+      "random_7cm_018",
+      "random_7cm_043",
+      "random_7cm_056",
+      "random_7cm_000",
+      "random_7cm_058",
+      "random_7cm_098",
+      "random_7cm_099",
+      "random_7cm_054"
+    ]
+  }
+}

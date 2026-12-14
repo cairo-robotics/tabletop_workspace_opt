@@ -34,6 +34,7 @@ def clean_api_key(value):
 
 SYSTEM_PROMPT = """You are a shared-autonomy intent inference module.
 Choose exactly one candidate_id from the prompt.
+Choose the best listed candidate even when evidence is uncertain; independent vote agreement handles uncertainty.
 Return only JSON that follows the requested schema.
 Do not invent candidate ids."""
 
@@ -231,6 +232,8 @@ def openai_predict(prompt, candidate_ids, args):
     }
     if args.temperature is not None:
         kwargs["temperature"] = float(args.temperature)
+    if args.reasoning_effort:
+        kwargs["reasoning"] = {"effort": args.reasoning_effort}
 
     # Current Responses API structured output uses text.format. Some older SDK
     # builds accepted response_format, so keep a fallback for lab machines.
@@ -322,6 +325,12 @@ def main():
     parser.add_argument("--deepseek-base-url", default="https://api.deepseek.com", help="DeepSeek OpenAI-compatible base URL.")
     parser.add_argument("--max-output-tokens", type=int, default=180, help="OpenAI response token limit.")
     parser.add_argument("--temperature", type=float, default=None, help="Optional model temperature.")
+    parser.add_argument(
+        "--reasoning-effort",
+        choices=("none", "minimal", "low", "medium", "high", "xhigh"),
+        default="",
+        help="Optional Responses API reasoning effort for GPT-5/o-series models. Use minimal for realtime intent inference.",
+    )
     parser.add_argument(
         "--image-detail",
         choices=("low", "auto", "high"),

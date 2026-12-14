@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="scene_sandwich_training">
+  <compiler angle="radian" coordinate="local" />
+  <option timestep="0.002" gravity="0 0 -9.81" impratio="10" />
+  <default>
+    <geom friction="1.0 0.005 0.0001" solref="0.02 1" solimp="0.90 0.95 0.001" condim="3" />
+  </default>
+  <include file="sawyer-gripper.xml" />
+  <worldbody>
+    <light name="key_light" pos="1.2 1.0 2.0" dir="-1 -1 -1" directional="true" />
+    <geom name="floor" type="plane" size="2 2 0.1" pos="0 0 -0.001" rgba="0.2 0.2 0.2 1" />
+    <body name="tablelink" pos="0.6 0 0.88">
+      <geom name="tabletop" type="box" size="0.4 0.7 0.035" rgba="0.45 0.3 0.18 1" contype="1" conaffinity="1" />
+    </body>
+    <body name="plate" pos="0.4 -0.3 0.924" quat="1 0 0 0">
+      <geom name="landmark_plate" type="cylinder" size="0.09 0.008" rgba="0.82 0.88 0.92 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="bread_bottom" pos="0.5924 -0.0073 0.922" quat="1 0 0 0">
+      <joint name="bread_bottom_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_bread_bottom" type="cylinder" size="0.035 0.006" rgba="0.82 0.59 0.3 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="beef_patty" pos="0.3437 -0.0893 0.922" quat="1 0 0 0">
+      <joint name="beef_patty_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_beef_patty" type="cylinder" size="0.035 0.006" rgba="0.3 0.13 0.08 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="tomato" pos="0.6506 -0.2439 0.92" quat="1 0 0 0">
+      <joint name="tomato_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_tomato" type="cylinder" size="0.035 0.004" rgba="0.86 0.12 0.1 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="onion" pos="0.7063 -0.0066 0.919" quat="1 0 0 0">
+      <joint name="onion_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_onion" type="cylinder" size="0.035 0.003" rgba="0.76 0.58 0.82 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="cheese" pos="0.4416 0.014 0.919" quat="0.99820054 0 0 0.059964006">
+      <joint name="cheese_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_cheese" type="box" size="0.035 0.035 0.003" rgba="0.98 0.77 0.12 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="bread_top" pos="0.5659 0.1365 0.932" quat="1 0 0 0">
+      <joint name="bread_top_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_bread_top" type="ellipsoid" size="0.035 0.035 0.016" rgba="0.88 0.66 0.37 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+    <body name="lettuce" pos="0.6997 -0.1219 0.919" quat="1 0 0 0">
+      <joint name="lettuce_joint" type="free" limited="false" damping="0.002" armature="0.0001" /><inertial mass="0.035" diaginertia="0.00008 0.00008 0.00008" pos="0 0 0" /><geom name="manip_object_lettuce" type="cylinder" size="0.035 0.003" rgba="0.26 0.7 0.2 1" contype="1" conaffinity="1" friction="1.0 0.005 0.0001" condim="3" />
+    </body>
+  </worldbody>
+  <visual>
+    <global offwidth="1280" offheight="960" />
+    <headlight ambient="0.30 0.30 0.30" diffuse="0.75 0.75 0.75" specular="0.15 0.15 0.15" />
+  </visual>
+</mujoco>

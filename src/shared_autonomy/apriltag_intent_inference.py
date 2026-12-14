@@ -93,6 +93,19 @@ class AprilTagIntentInference:
         self.joystick_projection_use_magnitude = _parse_bool_param(
             rospy.get_param("~joystick_projection_use_magnitude", False)
         )
+        self.study_event_topic = str(
+            rospy.get_param("~study_event_topic", "/user_study/events")
+        ).strip()
+        self.reset_events = {
+            item.strip().lower()
+            for item in str(
+                rospy.get_param(
+                    "~reset_events",
+                    "trial_start,start_intent_trial,end_intent_trial,context_changed,confirm_cancel",
+                )
+            ).replace(",", " ").split()
+            if item.strip()
+        }
 
         self.latest_ee = None
         self.latest_axes = []
@@ -124,6 +137,7 @@ class AprilTagIntentInference:
         rospy.Subscriber(self.candidates_topic, Detection2DArray, self._candidates_cb, queue_size=1)
         rospy.Subscriber(self.allowed_ids_topic, Int32MultiArray, self._allowed_ids_cb, queue_size=1)
         rospy.Subscriber(self.selected_grasp_label_topic, String, self._selected_grasp_label_cb, queue_size=1)
+        rospy.Subscriber(self.study_event_topic, String, self._study_event_cb, queue_size=20)
         if self._casper_score_model():
             rospy.Subscriber(self.casper_prediction_topic, String, self._casper_prediction_cb, queue_size=10)
         if self._promptdp_score_model():
@@ -175,6 +189,15 @@ class AprilTagIntentInference:
         if previous_label and previous_label != next_label:
             self._reset_intent_state("selected_grasp_changed")
 
+    def _study_event_cb(self, msg):
+        try:
+            payload = json.loads(str(msg.data))
+        except Exception:
+            return
+        event_name = str(payload.get("event") or payload.get("name") or "").strip().lower()
+        if event_name in self.reset_events:
+            self._reset_intent_state(event_name)
+
     def _candidates_cb(self, msg):
         parsed = []
         for det in msg.detections:
@@ -202,6 +225,7 @@ class AprilTagIntentInference:
         self.history.clear()
         self.start_point = None
         self.last_move_t = None
+        self.joystick_active_since = None
         if reason != "casper_waiting":
             self.latest_casper_prediction = None
         if reason != "promptdp_waiting":
@@ -467,8 +491,14 @@ class AprilTagIntentInference:
         )
         trajectory_fusion_model = self.intent_score_model in (
             "trajectory_fusion",
+            "trajectory_evidence",
+            "evidence_fusion",
             "motion",
             "approach",
+        )
+        relative_evidence_model = self.intent_score_model in (
+            "trajectory_evidence",
+            "evidence_fusion",
         )
         current = (
             float(self.latest_ee.position.x),
@@ -514,7 +544,9 @@ class AprilTagIntentInference:
                 score = -self.beta_distance * (observed_path_length + d_current_goal) / d_start_goal
             else:
                 d_current_goal = self._goal_dist(scoring_current, goal)
-                score = -self.beta_distance * d_current_goal
+                # Do not reward a goal merely for being closer to the common
+                # start; evidence-only scoring uses motion-induced progress.
+                score = 0.0 if relative_evidence_model else -self.beta_distance * d_current_goal
                 if trajectory_fusion_model:
                     progress = 0.0
                     alignment = 0.0

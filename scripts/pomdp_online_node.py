@@ -4,8 +4,8 @@
 This node intentionally implements the core algorithm only:
 
 1. Maintain a belief over candidate goals.
-2. Update that belief from discrete joystick action evidence with a goal-conditioned
-   MaxEnt policy normalized over possible user actions.
+2. Update that belief from user joystick input with a MaxEnt-style observatio
+n model.
 3. Select assistance by minimizing expected goal-conditioned cost-to-go.
 
 Task confirmation, takeover policy, and experiment logging live outside this
@@ -15,6 +15,7 @@ node.  No special-case gates or task-specific intent modes are applied here.
 import json
 import math
 import os
+import sys
 import threading
 import heapq
 from datetime import datetime
@@ -23,7 +24,7 @@ import numpy as np
 import rospy
 import yaml
 from intera_core_msgs.msg import EndpointState
-from sensor_msgs.msg import Joy
+from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import Bool, Float32, Float32MultiArray, Int32MultiArray, MultiArrayDimension, String
 from vision_msgs.msg import Detection2DArray
 
@@ -76,72 +77,48 @@ class POMDPOnlineNode(object):
         self.log_predictions = _parse_bool(rospy.get_param("~log_predictions", True))
 
         self.publish_rate_hz = float(rospy.get_param("~publish_rate_hz", 5.0))
-        self.confidence_threshold = float(rospy.get_param("~confidence_threshold", 0.48))
-        self.confidence_margin_threshold = max(
-            0.0,
-            float(rospy.get_param("~confidence_margin_threshold", 0.20)),
-        )
-        self.temperature = max(1e-6, float(rospy.get_param("~temperature", 1.0)))
-        self.belief_stickiness = max(0.0, min(1.0, float(rospy.get_param("~belief_stickiness", 1.0))))
+        self.confidence_threshold = float(rospy.get_param("~confidence_threshold", 0.60))
+        self.temperature = max(1e-6, float(rospy.get_param("~temperature", 0.35)))
+        self.belief_stickiness = max(0.0, min(1.0, float(rospy.get_param("~belief_stickiness", 0.90))))
         self.likelihood_floor = max(0.0, float(rospy.get_param("~likelihood_floor", 1e-4)))
 
         self.distance_weight = float(rospy.get_param("~distance_weight", 2.0))
         self.progress_weight = float(rospy.get_param("~progress_weight", 14.0))
         self.joystick_alignment_weight = float(rospy.get_param("~joystick_alignment_weight", 2.0))
         self.user_action_step_m = float(rospy.get_param("~user_action_step_m", 0.025))
-        self.observation_rationality = max(
-            0.0,
-            float(rospy.get_param("~observation_rationality", 28.0)),
-        )
-        self.observation_action_directions = max(
-            4,
-            int(rospy.get_param("~observation_action_directions", 16)),
-        )
-        self.observation_lapse_probability = max(
-            0.0,
-            min(1.0, float(rospy.get_param("~observation_lapse_probability", 0.05))),
-        )
-        self.evidence_action_interval_sec = max(
-            0.02,
-            float(rospy.get_param("~evidence_action_interval_sec", 0.20)),
-        )
-        self.evidence_min_direction_change_rad = math.radians(
-            max(0.0, float(rospy.get_param("~evidence_min_direction_change_deg", 20.0)))
-        )
-        self.joystick_max_age_sec = max(
-            0.0,
-            float(rospy.get_param("~joystick_max_age_sec", 0.50)),
-        )
-        self.confirm_button_index = int(rospy.get_param("~confirm_button_index", 2))
 
         self.action_step_m = float(rospy.get_param("~action_step_m", 0.025))
+        self.assistance_blend = max(0.0, min(1.0, float(rospy.get_param("~assistance_blend", 0.35))))
+        self.human_authority_guard_enabled = _parse_bool(
+            rospy.get_param("~human_authority_guard_enabled", True))
+        self.human_authority_guard_max_angle_deg = max(
+            0.0, min(180.0, float(rospy.get_param("~human_authority_guard_max_angle_deg", 60.0))))
         self.qmdp_cost_distance_weight = float(rospy.get_param("~qmdp_cost_distance_weight", 1.0))
         self.qmdp_cost_effort_weight = float(rospy.get_param("~qmdp_cost_effort_weight", 0.05))
-        self.qmdp_cost_user_deviation_weight = float(rospy.get_param("~qmdp_cost_user_deviation_weight", 0.25))
+        self.qmdp_cost_user_deviation_weight = float(rospy.get_param("~qmdp_cost_user_deviation_weight", 0.05))
         self.qmdp_cost_z_weight = float(rospy.get_param("~qmdp_cost_z_weight", 0.0))
         self.qmdp_action_directions = max(4, int(rospy.get_param("~qmdp_action_directions", 8)))
         self.qmdp_include_goal_directions = _parse_bool(rospy.get_param("~qmdp_include_goal_directions", True))
         self.qmdp_use_z_action = _parse_bool(rospy.get_param("~qmdp_use_z_action", False))
-        self.qmdp_assist_phases = {
-            item.strip().lower()
-            for item in str(
-                rospy.get_param(
-                    "~qmdp_assist_phases",
-                    "select_sandwich_item,place_sandwich_item,sandwich_item,sandwich_place,"
-                    "select_sort_object,select_sort_destination,sort_destination,"
-                    "select_breakfast_ingredient,select_breakfast_milk,"
-                    "select_lego_brick,select_lego_destination",
-                )
-            ).replace(",", " ").split()
-            if item.strip()
-        }
+        self.qmdp_q_backend = str(rospy.get_param("~qmdp_q_backend", "analytical")).strip().lower()
+        self.learned_q_checkpoint = os.path.expanduser(str(
+            rospy.get_param("~learned_q_checkpoint", "")).strip())
+        self.learned_q_device = str(rospy.get_param("~learned_q_device", "cpu")).strip()
+        self.learned_q_shadow_mode = _parse_bool(rospy.get_param("~learned_q_shadow_mode", False))
+        self.learned_q_phases = set(
+            value.strip() for value in str(
+                rospy.get_param("~learned_q_phases", "select_sandwich_item")
+            ).replace(",", " ").split() if value.strip())
+        self.learned_q_ood_zmax = max(0.0, float(rospy.get_param("~learned_q_ood_zmax", 12.0)))
+        self.learned_q_z_offset_m = float(rospy.get_param("~learned_q_z_offset_m", 0.96))
+        self.learned_q_goal_hover_m = float(rospy.get_param("~learned_q_goal_hover_m", 0.10))
+        self.joint_state_topic = str(rospy.get_param("~joint_state_topic", "/robot/joint_states")).strip()
+        self.joint_state_max_age_sec = max(0.0, float(rospy.get_param("~joint_state_max_age_sec", 1.0)))
         self.use_grid_cost_to_go = _parse_bool(rospy.get_param("~use_grid_cost_to_go", True))
         self.grid_resolution_m = max(0.005, float(rospy.get_param("~grid_resolution_m", 0.015)))
         self.grid_workspace_margin_m = max(0.02, float(rospy.get_param("~grid_workspace_margin_m", 0.15)))
         self.grid_obstacle_inflation_m = max(0.0, float(rospy.get_param("~grid_obstacle_inflation_m", 0.025)))
-        # Candidate masks identify goals. They are not planar obstacles because the
-        # end effector travels above tabletop objects during the intent phase.
-        self.grid_obstacle_cost = max(0.0, float(rospy.get_param("~grid_obstacle_cost", 0.0)))
+        self.grid_obstacle_cost = max(0.0, float(rospy.get_param("~grid_obstacle_cost", 30.0)))
         self.grid_default_object_radius_m = max(0.005, float(rospy.get_param("~grid_default_object_radius_m", 0.035)))
         self.grid_max_cells = max(100, int(rospy.get_param("~grid_max_cells", 40000)))
 
@@ -156,7 +133,7 @@ class POMDPOnlineNode(object):
             for item in str(
                 rospy.get_param(
                     "~reset_events",
-                    "trial_start,context_changed,confirm_cancel",
+                    "trial_start,start_intent_trial,end_intent_trial,context_changed,confirm_cancel,auto_complete,grasp_complete,release_complete",
                 )
             ).replace(",", " ").split()
             if item.strip()
@@ -166,6 +143,20 @@ class POMDPOnlineNode(object):
         self.manual_label_map = self._load_manual_label_map()
         self.manual_label_signature = self._manual_label_signature(self.manual_label_map)
         self._load_user_model()
+
+        self.learned_q_backend = None
+        self.learned_q_load_error = ""
+        if self.qmdp_q_backend == "learned" or self.learned_q_shadow_mode:
+            try:
+                src_dir = os.path.join(package_root, "src")
+                if src_dir not in sys.path:
+                    sys.path.insert(0, src_dir)
+                from learned_q.online_backend import LearnedQBackend
+                self.learned_q_backend = LearnedQBackend(
+                    self.learned_q_checkpoint, self.learned_q_device, self.learned_q_ood_zmax)
+            except Exception as exc:
+                self.learned_q_load_error = "{}: {}".format(type(exc).__name__, exc)
+                rospy.logerr("[pomdp] learned-Q unavailable: %s", self.learned_q_load_error)
 
         os.makedirs(self.log_dir, exist_ok=True)
         self.log_handle = None
@@ -178,9 +169,10 @@ class POMDPOnlineNode(object):
 
         self.lock = threading.RLock()
         self.latest_ee = None
+        self.latest_ee_velocity = np.zeros(3, dtype=np.float64)
+        self.latest_joint_position = None
+        self.latest_joint_time = None
         self.latest_axes = []
-        self.latest_buttons = []
-        self.latest_joy_time_sec = None
         self.candidates = []
         self.allowed_tag_ids = set()
         self.current_context = {}
@@ -189,11 +181,6 @@ class POMDPOnlineNode(object):
         self.top_goal_label = ""
         self.last_prediction_id = ""
         self.belief = {}
-        self.last_evidence_pose_xy = None
-        self.last_evidence_direction = None
-        self.last_evidence_time_sec = None
-        self.action_evidence_count = 0
-        self.inference_frozen = False
         self.value_map_key = None
         self.value_maps = {}
         self.value_grid_meta = {}
@@ -202,13 +189,13 @@ class POMDPOnlineNode(object):
         self.predicted_intent_pub = rospy.Publisher(self.output_namespace + "/predicted_intent", String, queue_size=10)
         self.confidence_pub = rospy.Publisher(self.output_namespace + "/confidence", Float32, queue_size=10)
         self.assisted_action_pub = rospy.Publisher(self.output_namespace + "/assisted_action_xyz", Float32MultiArray, queue_size=10)
-        self.assist_active_pub = rospy.Publisher(self.output_namespace + "/assist_active", Bool, queue_size=10)
         self.distribution_pub = rospy.Publisher(self.output_namespace + "/distribution", Float32MultiArray, queue_size=10)
         self.distribution_labels_pub = rospy.Publisher(self.output_namespace + "/distribution_labels", Int32MultiArray, queue_size=10)
         self.agreement_pub = rospy.Publisher(self.output_namespace + "/agrees_with_online", Bool, queue_size=10)
         self.status_pub = rospy.Publisher(self.output_namespace + "/status", String, queue_size=10)
 
         rospy.Subscriber(self.end_effector_topic, EndpointState, self._ee_cb, queue_size=50)
+        rospy.Subscriber(self.joint_state_topic, JointState, self._joint_state_cb, queue_size=50)
         rospy.Subscriber(self.joy_topic, Joy, self._joy_cb, queue_size=50)
         rospy.Subscriber(self.candidates_topic, Detection2DArray, self._candidates_cb, queue_size=1)
         rospy.Subscriber(self.allowed_ids_topic, Int32MultiArray, self._allowed_ids_cb, queue_size=1)
@@ -304,8 +291,6 @@ class POMDPOnlineNode(object):
             ("joystick_alignment_weight", "joystick_alignment_weight"),
             ("temperature", "temperature"),
             ("user_action_step_m", "user_action_step_m"),
-            ("observation_rationality", "observation_rationality"),
-            ("observation_lapse_probability", "observation_lapse_probability"),
         ):
             if key not in weights:
                 continue
@@ -315,20 +300,11 @@ class POMDPOnlineNode(object):
                 continue
             if attr == "temperature":
                 value = max(1e-6, value)
-            elif attr == "observation_rationality":
-                value = max(0.0, value)
-            elif attr == "observation_lapse_probability":
-                value = max(0.0, min(1.0, value))
             setattr(self, attr, value)
 
     def _reset_belief_locked(self):
         self.last_prediction_id = ""
         self.belief = {}
-        self.last_evidence_pose_xy = None
-        self.last_evidence_direction = None
-        self.last_evidence_time_sec = None
-        self.action_evidence_count = 0
-        self.inference_frozen = False
 
     def _candidate_allowed(self, label):
         if not self.allowed_tag_ids:
@@ -350,18 +326,21 @@ class POMDPOnlineNode(object):
     def _ee_cb(self, msg):
         with self.lock:
             self.latest_ee = msg.pose
+            self.latest_ee_velocity = np.asarray([
+                msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z], dtype=np.float64)
+
+    def _joint_state_cb(self, msg):
+        by_name = {str(name): float(value) for name, value in zip(msg.name, msg.position)}
+        names = ["right_j{}".format(index) for index in range(7)]
+        if not all(name in by_name for name in names):
+            return
+        with self.lock:
+            self.latest_joint_position = np.asarray([by_name[name] for name in names], dtype=np.float64)
+            self.latest_joint_time = rospy.Time.now()
 
     def _joy_cb(self, msg):
         with self.lock:
-            previous_buttons = self.latest_buttons
             self.latest_axes = list(msg.axes)
-            self.latest_buttons = list(msg.buttons)
-            self.latest_joy_time_sec = rospy.Time.now().to_sec()
-            idx = self.confirm_button_index
-            pressed = idx >= 0 and idx < len(self.latest_buttons) and bool(self.latest_buttons[idx])
-            was_pressed = idx >= 0 and idx < len(previous_buttons) and bool(previous_buttons[idx])
-            if pressed and not was_pressed:
-                self.inference_frozen = True
 
     def _candidates_cb(self, msg):
         parsed = []
@@ -422,14 +401,9 @@ class POMDPOnlineNode(object):
         except Exception:
             return
         name = str(payload.get("event") or payload.get("name") or "").strip().lower()
-        with self.lock:
-            if name in self.reset_events:
+        if name in self.reset_events:
+            with self.lock:
                 self._reset_belief_locked()
-            elif (
-                name == "auto_start"
-                or (name == "confirm_accept" and str(payload.get("stage") or "").strip().lower() == "selection")
-            ):
-                self.inference_frozen = True
 
     def _top_goal_cb(self, msg):
         with self.lock:
@@ -453,16 +427,10 @@ class POMDPOnlineNode(object):
                 self.value_grid_meta = {}
                 rospy.loginfo("[pomdp] refreshed manual label footprints count=%d", len(next_map))
 
-    def _joystick_xy_locked(self, now_sec):
+    def _joystick_xy_locked(self):
         axes = self.latest_axes
         if not axes:
             return None
-        if self.latest_joy_time_sec is None:
-            return None
-        if self.joystick_max_age_sec > 0.0:
-            age = max(0.0, float(now_sec) - float(self.latest_joy_time_sec))
-            if age > self.joystick_max_age_sec:
-                return None
         if self.joystick_direction_x_axis < 0 or self.joystick_direction_x_axis >= len(axes):
             return None
         if self.joystick_direction_y_axis < 0 or self.joystick_direction_y_axis >= len(axes):
@@ -479,78 +447,17 @@ class POMDPOnlineNode(object):
             return None
         return vec / mag, min(mag, 1.0)
 
+    def _softmax(self, scores):
+        values = np.asarray(scores, dtype=np.float64) / self.temperature
+        values = values - float(np.max(values))
+        exp_values = np.exp(values)
+        total = float(np.sum(exp_values))
+        if total <= 1e-12:
+            return np.ones(len(scores), dtype=np.float64) / float(max(1, len(scores)))
+        return exp_values / total
+
     def _allowed_candidates_locked(self):
         return [item for item in self.candidates if self._candidate_allowed(item["candidate_id"])]
-
-    def _consume_action_evidence_locked(self, current, joystick, now_sec):
-        debug = {
-            "used": False,
-            "reason": "no_user_input",
-            "translation_since_update_m": 0.0,
-            "direction_change_deg": 0.0,
-            "elapsed_since_update_sec": 0.0,
-            "count": int(self.action_evidence_count),
-        }
-        if joystick is None:
-            return False, debug
-
-        current_xy = np.asarray(current[:2], dtype=np.float64)
-        direction = np.asarray(joystick[0], dtype=np.float64)
-        if self.last_evidence_pose_xy is None or self.last_evidence_direction is None:
-            reason = "first_action"
-            should_update = True
-        else:
-            translation = _norm(current_xy - self.last_evidence_pose_xy)
-            dot = max(-1.0, min(1.0, float(np.dot(direction, self.last_evidence_direction))))
-            direction_change = math.acos(dot)
-            previous_time = now_sec if self.last_evidence_time_sec is None else self.last_evidence_time_sec
-            elapsed = max(0.0, float(now_sec) - float(previous_time))
-            debug.update(
-                {
-                    "translation_since_update_m": float(translation),
-                    "direction_change_deg": float(math.degrees(direction_change)),
-                    "elapsed_since_update_sec": float(elapsed),
-                }
-            )
-            if direction_change >= self.evidence_min_direction_change_rad:
-                reason = "direction_change"
-                should_update = True
-            elif elapsed + 1e-6 >= self.evidence_action_interval_sec:
-                reason = "fixed_action_step"
-                should_update = True
-            else:
-                reason = "insufficient_new_action"
-                should_update = False
-
-        debug["reason"] = reason
-        if should_update:
-            self.last_evidence_pose_xy = current_xy.copy()
-            self.last_evidence_direction = direction.copy()
-            self.last_evidence_time_sec = float(now_sec)
-            self.action_evidence_count += 1
-            debug["used"] = True
-            debug["count"] = int(self.action_evidence_count)
-        return should_update, debug
-
-    def _observation_actions(self, joystick):
-        magnitude = float(joystick[1])
-        step = float(self.user_action_step_m) * magnitude
-        observed = np.asarray(joystick[0], dtype=np.float64) * step
-        actions = [observed]
-        for idx in range(self.observation_action_directions):
-            angle = 2.0 * math.pi * float(idx) / float(self.observation_action_directions)
-            action = np.array([math.cos(angle), math.sin(angle)], dtype=np.float64) * step
-            if not any(_norm(action - existing) < 1e-6 for existing in actions):
-                actions.append(action)
-        return actions
-
-    def _goal_action_advantage(self, current, candidate, action_xy):
-        current_cost = self._candidate_cost_to_go(candidate, current[:2])
-        next_xy = np.asarray(current[:2], dtype=np.float64) + np.asarray(action_xy, dtype=np.float64)
-        next_cost = self._candidate_cost_to_go(candidate, next_xy)
-        action_cost = _norm(action_xy)
-        advantage = float(current_cost - (action_cost + next_cost))
-        return advantage, float(current_cost), float(next_cost), float(action_cost)
 
     def _score_candidates(self, current, candidates, joystick):
         joy_unit = joystick[0] if joystick is not None else None
@@ -561,7 +468,6 @@ class POMDPOnlineNode(object):
         next_user = np.asarray(current, dtype=np.float64).copy()
         next_user[:2] += user_step_xy
 
-        observation_actions = self._observation_actions(joystick) if joystick is not None else []
         rows = []
         for candidate in candidates:
             goal = candidate["xyz"]
@@ -576,29 +482,10 @@ class POMDPOnlineNode(object):
             joystick_alignment = 0.0
             if joy_unit is not None and to_goal_unit is not None:
                 joystick_alignment = float(np.dot(joy_unit, to_goal_unit))
-            observed_advantage = 0.0
-            observed_action_probability = 1.0 / float(max(1, len(candidates)))
-            best_action_advantage = 0.0
-            action_advantages = []
-            if observation_actions:
-                advantages = [
-                    self._goal_action_advantage(current, candidate, action)[0]
-                    for action in observation_actions
-                ]
-                action_advantages = [float(value) for value in advantages]
-                utilities = np.asarray(advantages, dtype=np.float64)
-                utilities *= float(self.observation_rationality) / float(self.temperature)
-                utilities -= float(np.max(utilities))
-                action_probs = np.exp(utilities)
-                action_probs /= max(float(np.sum(action_probs)), 1e-12)
-                random_prob = 1.0 / float(len(observation_actions))
-                observed_action_probability = (
-                    (1.0 - self.observation_lapse_probability) * float(action_probs[0])
-                    + self.observation_lapse_probability * random_prob
-                )
-                observed_advantage = float(advantages[0])
-                best_action_advantage = float(max(advantages))
-            score = math.log(max(observed_action_probability, self.likelihood_floor))
+            score = (
+                self.progress_weight * cost_progress
+                + self.joystick_alignment_weight * joystick_alignment
+            )
             rows.append(
                 {
                     "candidate": candidate,
@@ -610,10 +497,6 @@ class POMDPOnlineNode(object):
                     "user_progress_m": float(euclidean_progress),
                     "cost_progress": float(cost_progress),
                     "joystick_alignment": float(joystick_alignment),
-                    "goal_conditioned_advantage": float(observed_advantage),
-                    "best_action_advantage": float(best_action_advantage),
-                    "observed_action_probability": float(observed_action_probability),
-                    "action_advantages": action_advantages,
                 }
             )
         return rows
@@ -659,17 +542,11 @@ class POMDPOnlineNode(object):
     def _candidate_actions(self, current, scored, joystick):
         actions = [np.zeros(3, dtype=np.float64)]
         human = self._human_action(joystick)
-        action_magnitude = self.action_step_m
-        if joystick is not None:
-            action_magnitude *= float(joystick[1])
         if _norm(human[:2]) > 1e-9:
             actions.append(human)
         for idx in range(self.qmdp_action_directions):
             angle = 2.0 * math.pi * float(idx) / float(self.qmdp_action_directions)
-            actions.append(
-                np.array([math.cos(angle), math.sin(angle), 0.0], dtype=np.float64)
-                * action_magnitude
-            )
+            actions.append(np.array([math.cos(angle), math.sin(angle), 0.0], dtype=np.float64) * self.action_step_m)
         if self.qmdp_include_goal_directions:
             for item in scored:
                 to_goal = np.asarray(item["candidate"]["xyz"] - current, dtype=np.float64)
@@ -677,7 +554,7 @@ class POMDPOnlineNode(object):
                     to_goal[2] = 0.0
                 unit = _unit(to_goal)
                 if unit is not None:
-                    actions.append(unit * action_magnitude)
+                    actions.append(unit * self.action_step_m)
         unique = []
         for action in actions:
             if not self.qmdp_use_z_action:
@@ -778,22 +655,13 @@ class POMDPOnlineNode(object):
         for goal in footprints:
             cell_cost = np.ones((ny, nx), dtype=np.float64)
             goal_id = str(goal["candidate_id"])
-            if self.grid_obstacle_cost > 0.0:
-                for obstacle in footprints:
-                    if str(obstacle["candidate_id"]) == goal_id:
-                        continue
-                    oxy = obstacle["xy"]
-                    radius = float(obstacle["radius_m"]) + self.grid_obstacle_inflation_m
-                    dist = np.sqrt((xx - float(oxy[0])) ** 2 + (yy - float(oxy[1])) ** 2)
-                    cell_cost[dist <= radius] += self.grid_obstacle_cost
-            maps[goal_id] = self._dijkstra_value_map(
-                goal["xy"],
-                float(goal["radius_m"]),
-                cell_cost,
-                min_x,
-                min_y,
-                res,
-            )
+            for obstacle in footprints:
+                if str(obstacle["candidate_id"]) == goal_id:
+                    continue
+                oxy, radius = obstacle["xy"], float(obstacle["radius_m"]) + self.grid_obstacle_inflation_m
+                dist = np.sqrt((xx - float(oxy[0])) ** 2 + (yy - float(oxy[1])) ** 2)
+                cell_cost[dist <= radius] += self.grid_obstacle_cost
+            maps[goal_id] = self._dijkstra_value_map(goal["xy"], cell_cost, min_x, min_y, res)
 
         self.value_map_key = key
         self.value_maps = maps
@@ -818,29 +686,15 @@ class POMDPOnlineNode(object):
             return None
         return ix, iy
 
-    def _dijkstra_value_map(self, goal_xy, goal_radius_m, cell_cost, min_x, min_y, res):
+    def _dijkstra_value_map(self, goal_xy, cell_cost, min_x, min_y, res):
         ny, nx = cell_cost.shape
+        start = self._grid_index(goal_xy, min_x, min_y, res, nx, ny)
         values = np.full((ny, nx), np.inf, dtype=np.float64)
-        center = self._grid_index(goal_xy, min_x, min_y, res, nx, ny)
-        if center is None:
+        if start is None:
             return values
-
-        radius = max(0.0, float(goal_radius_m))
-        radius_cells = int(math.ceil(radius / max(float(res), 1e-9)))
-        cx, cy = center
-        starts = []
-        for iy in range(max(0, cy - radius_cells), min(ny, cy + radius_cells + 1)):
-            y = float(min_y) + float(iy) * float(res)
-            for ix in range(max(0, cx - radius_cells), min(nx, cx + radius_cells + 1)):
-                x = float(min_x) + float(ix) * float(res)
-                if math.hypot(x - float(goal_xy[0]), y - float(goal_xy[1])) <= radius + 1e-9:
-                    values[iy, ix] = 0.0
-                    starts.append((0.0, ix, iy))
-        if not starts:
-            values[cy, cx] = 0.0
-            starts.append((0.0, cx, cy))
-        heap = list(starts)
-        heapq.heapify(heap)
+        sx, sy = start
+        values[sy, sx] = 0.0
+        heap = [(0.0, sx, sy)]
         neighbors = (
             (-1, 0, res),
             (1, 0, res),
@@ -866,7 +720,7 @@ class POMDPOnlineNode(object):
                     heapq.heappush(heap, (next_cost, nx_i, ny_i))
         return values
 
-    def _grid_cost_to_go(self, candidate_id, next_xy, goal_xy, goal_radius_m):
+    def _grid_cost_to_go(self, candidate_id, next_xy, goal_xy):
         values = self.value_maps.get(str(candidate_id))
         meta = self.value_grid_meta
         if values is None or not meta:
@@ -880,10 +734,7 @@ class POMDPOnlineNode(object):
             int(meta["ny"]),
         )
         if idx is None:
-            center_distance = _norm(
-                np.asarray(goal_xy, dtype=np.float64) - np.asarray(next_xy, dtype=np.float64)
-            )
-            return max(0.0, center_distance - float(goal_radius_m)) + self.grid_workspace_margin_m
+            return _norm(np.asarray(goal_xy, dtype=np.float64) - np.asarray(next_xy, dtype=np.float64)) + self.grid_workspace_margin_m
         ix, iy = idx
         value = float(values[iy, ix])
         if not math.isfinite(value):
@@ -891,40 +742,19 @@ class POMDPOnlineNode(object):
         return value
 
     def _candidate_cost_to_go(self, candidate, xy):
-        footprint = self._candidate_footprint(candidate)
-        if footprint is None:
-            goal_xy = np.asarray(candidate["xyz"][:2], dtype=np.float64)
-            goal_radius_m = 0.0
-        else:
-            goal_xy = np.asarray(footprint["xy"], dtype=np.float64)
-            goal_radius_m = float(footprint["radius_m"])
-        grid_cost = self._grid_cost_to_go(
-            str(candidate["candidate_id"]),
-            xy,
-            goal_xy,
-            goal_radius_m,
-        )
+        goal = np.asarray(candidate["xyz"], dtype=np.float64)
+        grid_cost = self._grid_cost_to_go(str(candidate["candidate_id"]), xy, goal[:2])
         if grid_cost is not None:
             return float(grid_cost)
-        return max(
-            0.0,
-            _norm(goal_xy - np.asarray(xy, dtype=np.float64)) - goal_radius_m,
-        )
+        return _norm(np.asarray(goal[:2], dtype=np.float64) - np.asarray(xy, dtype=np.float64))
 
     def _goal_cost_to_go(self, current, action, candidate, human):
         next_state = np.asarray(current, dtype=np.float64) + np.asarray(action, dtype=np.float64)
         goal = np.asarray(candidate["xyz"], dtype=np.float64)
-        step = max(self.action_step_m, 1e-9)
-        # Express every term in nominal action steps. Without this normalization,
-        # meter-valued path cost is dominated by dimensionless effort penalties.
-        xy_cost = self._candidate_cost_to_go(candidate, next_state[:2]) / step
-        z_distance = (
-            abs(float(goal[2] - next_state[2])) / step
-            if self.qmdp_cost_z_weight > 0.0
-            else 0.0
-        )
-        effort = _norm(action) / step
-        user_deviation = _norm(np.asarray(action, dtype=np.float64) - human) / step
+        xy_cost = self._candidate_cost_to_go(candidate, next_state[:2])
+        z_distance = abs(float(goal[2] - next_state[2])) if self.qmdp_cost_z_weight > 0.0 else 0.0
+        effort = _norm(action) / max(self.action_step_m, 1e-9)
+        user_deviation = _norm(np.asarray(action, dtype=np.float64) - human) / max(self.action_step_m, 1e-9)
         return (
             self.qmdp_cost_distance_weight * xy_cost
             + self.qmdp_cost_z_weight * z_distance
@@ -932,12 +762,107 @@ class POMDPOnlineNode(object):
             + self.qmdp_cost_user_deviation_weight * user_deviation
         )
 
+    def _blend_with_human_guard(self, human, best_action):
+        blended = (1.0 - self.assistance_blend) * human + self.assistance_blend * best_action
+        pre_guard_angle_deg = 0.0
+        guard_triggered = False
+        human_xy_norm = _norm(human[:2])
+        blended_xy_norm = _norm(blended[:2])
+        if human_xy_norm > 1e-9 and blended_xy_norm > 1e-9:
+            dot = float(np.clip(np.dot(human[:2], blended[:2]) /
+                               (human_xy_norm * blended_xy_norm), -1.0, 1.0))
+            pre_guard_angle_deg = math.degrees(math.acos(dot))
+            if (self.human_authority_guard_enabled
+                    and pre_guard_angle_deg > self.human_authority_guard_max_angle_deg):
+                ref_theta = math.atan2(float(human[1]), float(human[0]))
+                out_theta = math.atan2(float(blended[1]), float(blended[0]))
+                delta = math.atan2(math.sin(out_theta - ref_theta), math.cos(out_theta - ref_theta))
+                limited = math.copysign(
+                    math.radians(self.human_authority_guard_max_angle_deg),
+                    delta if abs(delta) > 1e-12 else 1.0)
+                blended[0] = blended_xy_norm * math.cos(ref_theta + limited)
+                blended[1] = blended_xy_norm * math.sin(ref_theta + limited)
+                guard_triggered = True
+        return blended, {
+            "human_authority_guard_enabled": bool(self.human_authority_guard_enabled),
+            "human_authority_guard_triggered": bool(guard_triggered),
+            "pre_guard_angle_deg": float(pre_guard_angle_deg),
+            "post_guard_angle_deg": float(
+                self.human_authority_guard_max_angle_deg if guard_triggered
+                else pre_guard_angle_deg),
+        }
+
+    def _learned_q_action(self, current, scored, probs, joystick, joint_position, ee_velocity):
+        if self.learned_q_backend is None:
+            raise RuntimeError(self.learned_q_load_error or "learned_q_backend_not_loaded")
+        if joint_position is None:
+            raise RuntimeError("joint_state_missing")
+        backend = self.learned_q_backend
+        if len(scored) > backend.max_objects:
+            raise RuntimeError("candidate_count_exceeds_checkpoint_max_objects")
+        human = self._human_action(joystick)
+        actions = self._candidate_actions(current, scored, joystick)
+        actions = np.asarray(actions, dtype=np.float64)
+        object_rows = np.zeros((backend.max_objects, 4), dtype=np.float32)
+        object_mask = np.zeros(backend.max_objects, dtype=np.float32)
+        mapped_current = np.asarray(current, dtype=np.float64).copy()
+        mapped_current[2] += self.learned_q_z_offset_m
+        by_object_name = {
+            str(item["candidate"].get("object_name") or "").strip(): item
+            for item in scored
+        }
+        ordered_objects = [
+            by_object_name[name] for name in backend.object_names
+            if name in by_object_name
+        ]
+        ordered_ids = {str(item["candidate"]["candidate_id"]) for item in ordered_objects}
+        ordered_objects.extend(
+            item for item in scored
+            if str(item["candidate"]["candidate_id"]) not in ordered_ids
+        )
+        for index, item in enumerate(ordered_objects):
+            object_position = np.asarray(item["candidate"]["xyz"], dtype=np.float64).copy()
+            object_position[2] += self.learned_q_z_offset_m
+            footprint = self._candidate_footprint(item["candidate"])
+            object_rows[index, :3] = object_position - mapped_current
+            object_rows[index, 3] = float(
+                footprint["radius_m"] if footprint is not None else self.grid_default_object_radius_m)
+            object_mask[index] = 1.0
+        raw_states = []
+        schema = backend.state_schema
+        for item in scored:
+            goal = np.asarray(item["candidate"]["xyz"], dtype=np.float64).copy()
+            goal[2] += self.learned_q_z_offset_m + self.learned_q_goal_hover_m
+            state = np.zeros(backend.state_dim, dtype=np.float32)
+            state[slice(*schema["ee_position"])] = mapped_current
+            state[slice(*schema["ee_velocity"])] = np.asarray(ee_velocity, dtype=np.float64)
+            state[slice(*schema["joint_position"])] = np.asarray(joint_position, dtype=np.float64)
+            state[slice(*schema["goal_position"])] = goal
+            state[slice(*schema["goal_relative"])] = goal - mapped_current
+            state[slice(*schema["objects_relative"])] = object_rows.reshape(-1)
+            state[slice(*schema["object_mask"])] = object_mask
+            raw_states.append(state)
+        q_costs, diagnostics = backend.evaluate(np.asarray(raw_states), actions)
+        deviation = np.linalg.norm(actions - human[None, :], axis=1) / max(self.action_step_m, 1e-9)
+        expected = np.dot(np.asarray(probs, dtype=np.float64), q_costs)
+        expected += self.qmdp_cost_user_deviation_weight * deviation
+        selected = int(np.argmin(expected))
+        best_action = actions[selected]
+        blended, guard = self._blend_with_human_guard(human, best_action)
+        return blended, {
+            "selected_action_index": selected,
+            "selected_robot_action_xyz": best_action.tolist(),
+            "human_action_xyz": human.tolist(),
+            "expected_cost": float(expected[selected]),
+            "inference": diagnostics,
+            **guard,
+        }
+
     def _qmdp_action(self, current, scored, probs, joystick):
         human = self._human_action(joystick)
         best_action = np.zeros(3, dtype=np.float64)
         best_cost = None
         best_debug = []
-        action_debug = []
         for action in self._candidate_actions(current, scored, joystick):
             expected_cost = 0.0
             goal_costs = []
@@ -953,38 +878,27 @@ class POMDPOnlineNode(object):
                         "weighted_cost": float(weighted),
                     }
                 )
-            action_debug.append(
-                {
-                    "action_xyz": [float(v) for v in action],
-                    "expected_cost": float(expected_cost),
-                }
-            )
             if best_cost is None or expected_cost < best_cost:
                 best_cost = float(expected_cost)
                 best_action = np.asarray(action, dtype=np.float64)
                 best_debug = goal_costs
-        # The deviation term above already encodes the control-authority tradeoff.
-        # Return the selected QMDP action directly so downstream control does not
-        # count the human command a second time.
-        return best_action, {
+        blended, guard = self._blend_with_human_guard(human, best_action)
+        return blended, {
             "expected_cost": float(best_cost if best_cost is not None else 0.0),
             "selected_robot_action_xyz": [float(v) for v in best_action],
             "human_action_xyz": [float(v) for v in human],
             "goal_conditioned_costs": best_debug,
-            "candidate_action_costs": action_debug,
-            "action_semantics": "selected_qmdp_planar_action",
+            **guard,
         }
 
     def _tick(self, _event):
         start = rospy.Time.now().to_sec()
         with self.lock:
             if self.latest_ee is None:
-                self.assist_active_pub.publish(Bool(False))
                 self.status_pub.publish(String("waiting reason=no_ee"))
                 return
             candidates = self._allowed_candidates_locked()
             if not candidates:
-                self.assist_active_pub.publish(Bool(False))
                 self.status_pub.publish(String("waiting reason=no_allowed_candidates"))
                 return
             current = np.array(
@@ -995,70 +909,30 @@ class POMDPOnlineNode(object):
                 ],
                 dtype=np.float64,
             )
-            joystick = self._joystick_xy_locked(start)
-            inference_frozen = bool(self.inference_frozen)
-            if inference_frozen:
-                use_action_evidence = False
-                evidence_debug = {
-                    "used": False,
-                    "reason": "decision_committed",
-                    "translation_since_update_m": 0.0,
-                    "direction_change_deg": 0.0,
-                    "elapsed_since_update_sec": 0.0,
-                    "count": int(self.action_evidence_count),
-                }
-            else:
-                use_action_evidence, evidence_debug = self._consume_action_evidence_locked(
-                    current,
-                    joystick,
-                    start,
-                )
+            joystick = self._joystick_xy_locked()
             context = dict(self.current_context)
+            current_phase = self.current_phase
             trial_key = self.current_trial_key
             top_goal_id = self._candidate_id_for_label(self.top_goal_label)
-
-        task_type = str(context.get("active_step_id") or self.current_phase or "")
-        assist_active = (
-            task_type.strip().lower() in self.qmdp_assist_phases
-            and not inference_frozen
-            and joystick is not None
-        )
+            ee_velocity = self.latest_ee_velocity.copy()
+            joint_position = (None if self.latest_joint_position is None
+                              else self.latest_joint_position.copy())
+            joint_age = (float("inf") if self.latest_joint_time is None else
+                         max(0.0, (rospy.Time.now() - self.latest_joint_time).to_sec()))
 
         cost_backend = "grid_dijkstra" if self._ensure_value_maps(candidates, current) else "euclidean"
         scored = self._score_candidates(current, candidates, joystick)
         labels = [str(item["candidate"]["candidate_id"]) for item in scored]
-        if inference_frozen:
-            observation_likelihood = np.asarray(
-                [item["observed_action_probability"] for item in scored],
-                dtype=np.float64,
-            )
-            observation_likelihood /= max(float(np.sum(observation_likelihood)), 1e-12)
-            with self.lock:
-                probs = self._belief_vector_locked(labels)
-            observation_mode = "belief_hold_decision_committed"
-        elif joystick is None:
+        if joystick is None:
             observation_likelihood = np.ones(len(scored), dtype=np.float64) / float(len(scored))
             with self.lock:
                 probs = self._belief_vector_locked(labels)
             observation_mode = "belief_hold_no_user_input"
-        elif not use_action_evidence:
-            observation_likelihood = np.asarray(
-                [item["observed_action_probability"] for item in scored],
-                dtype=np.float64,
-            )
-            observation_likelihood /= max(float(np.sum(observation_likelihood)), 1e-12)
-            with self.lock:
-                probs = self._belief_vector_locked(labels)
-            observation_mode = "belief_hold_no_new_action"
         else:
-            observation_likelihood = np.asarray(
-                [item["observed_action_probability"] for item in scored],
-                dtype=np.float64,
-            )
-            observation_likelihood /= max(float(np.sum(observation_likelihood)), 1e-12)
+            observation_likelihood = self._softmax([item["score"] for item in scored])
             with self.lock:
                 probs = self._belief_update_locked(labels, observation_likelihood)
-            observation_mode = "maxent_cost_to_go_update"
+            observation_mode = "joystick_maxent"
 
         top_idx = int(np.argmax(probs))
         top = scored[top_idx]
@@ -1066,14 +940,47 @@ class POMDPOnlineNode(object):
         confidence = float(probs[top_idx])
         sorted_probs = sorted([float(v) for v in probs], reverse=True)
         margin = sorted_probs[0] - (sorted_probs[1] if len(sorted_probs) > 1 else 0.0)
-        confident = (
-            confidence >= self.confidence_threshold
-            and margin >= self.confidence_margin_threshold
-        )
-        action, qmdp_debug = self._qmdp_action(current, scored, probs, joystick)
-        if not assist_active:
-            action = np.zeros(3, dtype=np.float64)
-        qmdp_debug["active"] = bool(assist_active)
+        confident = confidence >= self.confidence_threshold
+        analytical_action, analytical_debug = self._qmdp_action(current, scored, probs, joystick)
+        task_type = str(context.get("active_step_id") or current_phase or "")
+        action = analytical_action
+        qmdp_debug = analytical_debug
+        backend_debug = {
+            "requested_backend": self.qmdp_q_backend,
+            "executed_backend": "analytical",
+            "shadow_mode": bool(self.learned_q_shadow_mode),
+            "fallback_reason": "",
+            "skipped_reason": "",
+            "task_type": task_type,
+            "joint_state_age_sec": None if not math.isfinite(joint_age) else float(joint_age),
+            "joint_position": (joint_position.tolist() if joint_position is not None else []),
+        }
+        learned_requested = self.qmdp_q_backend == "learned" or self.learned_q_shadow_mode
+        learned_phase_enabled = task_type in self.learned_q_phases
+        if learned_requested and not learned_phase_enabled:
+            backend_debug["skipped_reason"] = "phase_not_enabled:{}".format(task_type or "<empty>")
+        if learned_requested and learned_phase_enabled:
+            try:
+                if joint_age > self.joint_state_max_age_sec:
+                    raise RuntimeError("joint_state_stale:{:.3f}s".format(joint_age))
+                learned_action, learned_debug = self._learned_q_action(
+                    current, scored, probs, joystick, joint_position, ee_velocity)
+                denom = _norm(analytical_action) * _norm(learned_action)
+                comparison_angle = 0.0 if denom < 1e-12 else math.degrees(math.acos(float(
+                    np.clip(np.dot(analytical_action, learned_action) / denom, -1.0, 1.0))))
+                backend_debug.update({
+                    "learned_action_xyz": learned_action.tolist(),
+                    "analytical_action_xyz": analytical_action.tolist(),
+                    "learned_vs_analytical_angle_deg": float(comparison_angle),
+                    "learned_q": learned_debug,
+                })
+                if self.qmdp_q_backend == "learned" and not self.learned_q_shadow_mode:
+                    action = learned_action
+                    qmdp_debug = learned_debug
+                    backend_debug["executed_backend"] = "learned"
+            except Exception as exc:
+                backend_debug["fallback_reason"] = "{}: {}".format(type(exc).__name__, exc)
+        qmdp_debug["backend"] = backend_debug
         qmdp_debug["cost_backend"] = cost_backend
         if self.value_grid_meta:
             qmdp_debug["value_grid"] = dict(self.value_grid_meta)
@@ -1108,10 +1015,6 @@ class POMDPOnlineNode(object):
                     "user_progress_m": float(item["user_progress_m"]),
                     "cost_progress": float(item["cost_progress"]),
                     "joystick_alignment": float(item["joystick_alignment"]),
-                    "goal_conditioned_advantage": float(item["goal_conditioned_advantage"]),
-                    "best_action_advantage": float(item["best_action_advantage"]),
-                    "observed_action_probability": float(item["observed_action_probability"]),
-                    "action_advantages": list(item["action_advantages"]),
                 }
             )
 
@@ -1120,27 +1023,10 @@ class POMDPOnlineNode(object):
             "trial_key": trial_key,
             "task_type": task_type,
             "method": "pomdp",
-            "algorithm_version": "pomdp_maxent_goal_region_qmdp_v4",
-            "observation_model": "goal_region_maxent_fixed_step_action_policy",
-            "model_parameters": {
-                "rationality": float(self.observation_rationality),
-                "temperature": float(self.temperature),
-                "lapse_probability": float(self.observation_lapse_probability),
-                "belief_stickiness": float(self.belief_stickiness),
-                "qmdp_distance_weight": float(self.qmdp_cost_distance_weight),
-                "qmdp_effort_weight": float(self.qmdp_cost_effort_weight),
-                "qmdp_user_deviation_weight": float(self.qmdp_cost_user_deviation_weight),
-                "qmdp_z_weight": float(self.qmdp_cost_z_weight),
-                "qmdp_cost_units": "nominal_action_steps",
-            },
-            "robot_state_xyz": [float(v) for v in current],
             "predicted_candidate_id": intent_id,
             "model_confidence": confidence,
             "confidence_margin": float(margin),
-            "confidence_threshold": float(self.confidence_threshold),
-            "confidence_margin_threshold": float(self.confidence_margin_threshold),
             "confident": bool(confident),
-            "inference_frozen": bool(inference_frozen),
             "observation_mode": observation_mode,
             "top_goal_candidate_id": top_goal_id,
             "agrees_with_online": bool(agrees),
@@ -1149,27 +1035,17 @@ class POMDPOnlineNode(object):
             "latency_sec_total": latency,
             "latency_sec_wall": latency,
             "user_input_observation": {
-                "used_for_belief_update": bool(use_action_evidence),
+                "used_for_belief_update": bool(joystick is not None),
                 "xy_direction": [float(v) for v in joystick[0]] if joystick is not None else [],
                 "magnitude": float(joystick[1]) if joystick is not None else 0.0,
                 "projection_step_m": float(self.user_action_step_m),
-                "evidence": evidence_debug,
-                "action_directions": int(self.observation_action_directions),
-                "rationality": float(self.observation_rationality),
-                "lapse_probability": float(self.observation_lapse_probability),
-                "action_interval_sec": float(self.evidence_action_interval_sec),
-                "joystick_age_sec": (
-                    None
-                    if self.latest_joy_time_sec is None
-                    else max(0.0, float(start) - float(self.latest_joy_time_sec))
-                ),
             },
             "candidates": candidate_debug,
         }
         with self.lock:
             result["intent_switched"] = bool(self.last_prediction_id and self.last_prediction_id != intent_id)
             self.last_prediction_id = intent_id
-            if self.log_handle is not None:
+            if self.log_handle is not None and not self.log_handle.closed:
                 self.log_handle.write(json.dumps(result, sort_keys=True) + "\n")
                 self.log_handle.flush()
 
@@ -1178,7 +1054,6 @@ class POMDPOnlineNode(object):
         self.predicted_intent_pub.publish(String(intent_id))
         self.confidence_pub.publish(Float32(confidence))
         self.assisted_action_pub.publish(action_msg)
-        self.assist_active_pub.publish(Bool(assist_active))
         self.distribution_pub.publish(dist_msg)
         self.distribution_labels_pub.publish(labels_msg)
         self.agreement_pub.publish(Bool(agrees))
@@ -1191,12 +1066,13 @@ class POMDPOnlineNode(object):
         )
 
     def _shutdown(self):
-        if self.log_handle is not None:
-            try:
-                self.log_handle.flush()
-                self.log_handle.close()
-            except Exception:
-                pass
+        with self.lock:
+            if self.log_handle is not None:
+                try:
+                    self.log_handle.flush()
+                    self.log_handle.close()
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@ class SawyerGoalQEnv(gym.Env):
         max_action_m=0.025,
         goal_radius_m=0.055,
         goal_hover_m=0.10,
+        dangerous_joint_delta_rad=0.15,
         randomize_layout=True,
         workspace_bounds=((0.52, 0.80), (-0.22, 0.22)),
         min_object_separation_m=0.025,
@@ -75,6 +76,7 @@ class SawyerGoalQEnv(gym.Env):
         self.max_action_m = float(max_action_m)
         self.goal_radius_m = float(goal_radius_m)
         self.goal_hover_m = float(goal_hover_m)
+        self.dangerous_joint_delta_rad = float(dangerous_joint_delta_rad)
         self.randomize_layout = bool(randomize_layout)
         self.workspace_bounds = np.asarray(workspace_bounds, dtype=np.float64)
         self.min_object_separation_m = float(min_object_separation_m)
@@ -109,18 +111,35 @@ class SawyerGoalQEnv(gym.Env):
         self.object_joint_ids = []
         self.object_qpos_addresses = []
         self.object_dof_addresses = []
+        self.object_mocap_ids = []
+        self.object_motion_modes = []
         self.object_radii = []
         for name in self.object_names:
             body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, name)
             if body_id < 0:
                 raise ValueError("scene has no object body '{}'".format(name))
             joint_id = int(self.model.body_jntadr[body_id])
-            if joint_id < 0 or self.model.jnt_type[joint_id] != mujoco.mjtJoint.mjJNT_FREE:
-                raise ValueError("object '{}' must have a free joint".format(name))
+            mocap_id = int(self.model.body_mocapid[body_id])
+            has_free_joint = (
+                joint_id >= 0
+                and self.model.jnt_type[joint_id] == mujoco.mjtJoint.mjJNT_FREE
+            )
+            if mocap_id < 0 and not has_free_joint:
+                raise ValueError(
+                    "object '{}' must be a mocap body or have a free joint".format(name)
+                )
             self.object_body_ids.append(body_id)
             self.object_joint_ids.append(joint_id)
-            self.object_qpos_addresses.append(int(self.model.jnt_qposadr[joint_id]))
-            self.object_dof_addresses.append(int(self.model.jnt_dofadr[joint_id]))
+            self.object_qpos_addresses.append(
+                int(self.model.jnt_qposadr[joint_id]) if has_free_joint else -1
+            )
+            self.object_dof_addresses.append(
+                int(self.model.jnt_dofadr[joint_id]) if has_free_joint else -1
+            )
+            self.object_mocap_ids.append(mocap_id)
+            self.object_motion_modes.append(
+                "kinematic" if mocap_id >= 0 else "dynamic"
+            )
             geom_start = int(self.model.body_geomadr[body_id])
             geom_count = int(self.model.body_geomnum[body_id])
             radius = max(
@@ -185,6 +204,14 @@ class SawyerGoalQEnv(gym.Env):
         position[2] += self.goal_hover_m
         return position
 
+    def body_position(self, name):
+        body_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, str(name)
+        )
+        if body_id < 0:
+            raise ValueError("scene has no body '{}'".format(name))
+        return self.data.xpos[body_id].copy()
+
     def _reset_physics(self):
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.arm_qpos_addresses] = self.nominal_arm_qpos
@@ -199,8 +226,12 @@ class SawyerGoalQEnv(gym.Env):
             return
         positions = []
         x_bounds, y_bounds = self.workspace_bounds
-        for index, (qpos_address, dof_address) in enumerate(
-            zip(self.object_qpos_addresses, self.object_dof_addresses)
+        for index, (qpos_address, dof_address, mocap_id) in enumerate(
+            zip(
+                self.object_qpos_addresses,
+                self.object_dof_addresses,
+                self.object_mocap_ids,
+            )
         ):
             for _ in range(500):
                 xy = np.asarray(
@@ -220,9 +251,55 @@ class SawyerGoalQEnv(gym.Env):
                     break
             else:
                 raise RuntimeError("could not sample a collision-free object layout")
-            self.data.qpos[qpos_address : qpos_address + 3] = [xy[0], xy[1], self._initial_object_z[index]]
-            self.data.qpos[qpos_address + 3 : qpos_address + 7] = [1.0, 0.0, 0.0, 0.0]
-            self.data.qvel[dof_address : dof_address + 6] = 0.0
+            position = [xy[0], xy[1], self._initial_object_z[index]]
+            if mocap_id >= 0:
+                self.data.mocap_pos[mocap_id] = position
+                self.data.mocap_quat[mocap_id] = [1.0, 0.0, 0.0, 0.0]
+            else:
+                self.data.qpos[qpos_address : qpos_address + 3] = position
+                self.data.qpos[qpos_address + 3 : qpos_address + 7] = [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ]
+                self.data.qvel[dof_address : dof_address + 6] = 0.0
+        mujoco.mj_forward(self.model, self.data)
+
+    def _set_object_xy(self, object_xy):
+        """Place objects at an explicit XY layout while preserving scene Z."""
+        positions = np.asarray(object_xy, dtype=np.float64)
+        expected_shape = (len(self.object_names), 2)
+        if positions.shape != expected_shape:
+            raise ValueError(
+                "object_xy has shape {}; expected {}".format(
+                    positions.shape, expected_shape
+                )
+            )
+        if not np.all(np.isfinite(positions)):
+            raise ValueError("object_xy contains non-finite coordinates")
+
+        for index, (xy, qpos_address, dof_address, mocap_id) in enumerate(
+            zip(
+                positions,
+                self.object_qpos_addresses,
+                self.object_dof_addresses,
+                self.object_mocap_ids,
+            )
+        ):
+            position = [xy[0], xy[1], self._initial_object_z[index]]
+            if mocap_id >= 0:
+                self.data.mocap_pos[mocap_id] = position
+                self.data.mocap_quat[mocap_id] = [1.0, 0.0, 0.0, 0.0]
+            else:
+                self.data.qpos[qpos_address : qpos_address + 3] = position
+                self.data.qpos[qpos_address + 3 : qpos_address + 7] = [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ]
+                self.data.qvel[dof_address : dof_address + 6] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
     def _recreate_relaxed_ik(self):
@@ -291,13 +368,86 @@ class SawyerGoalQEnv(gym.Env):
             mujoco.mj_step(self.model, self.data)
         return True
 
+    def _solve_cartesian_action(self, action):
+        try:
+            joint_target = self.relaxed_ik.solve_velocity(
+                action.tolist(), [0.0, 0.0, 0.0], [0.0] * 6
+            )
+            return self._apply_joint_target(joint_target)
+        except Exception:
+            return False
+
+    def prepare_start(
+        self,
+        target_position=None,
+        random_steps=0,
+        max_steps=40,
+        tolerance_m=0.035,
+    ):
+        target = (
+            None
+            if target_position is None
+            else np.asarray(target_position, dtype=np.float64).reshape(3)
+        )
+        performed_steps = 0
+        valid = True
+        reached = target is None
+        attempts = int(random_steps) if target is None else int(max_steps)
+        for _ in range(max(attempts, 0)):
+            if target is None:
+                direction = self.np_random.normal(size=3)
+                direction[2] *= 0.35
+                action = direction / max(float(np.linalg.norm(direction)), 1e-12)
+                action *= self.max_action_m
+            else:
+                delta = target - self._ee_position()
+                distance = float(np.linalg.norm(delta))
+                if distance <= tolerance_m:
+                    reached = True
+                    break
+                action = delta / max(distance, 1e-12) * min(
+                    distance, self.max_action_m
+                )
+
+            before_joint = self._arm_qpos()
+            valid = self._solve_cartesian_action(action)
+            performed_steps += 1
+            joint_delta = float(
+                np.max(np.abs(self._arm_qpos() - before_joint))
+            )
+            if (
+                not valid
+                or self._is_collision()
+                or joint_delta > self.dangerous_joint_delta_rad
+            ):
+                valid = False
+                break
+
+        if target is not None and not reached:
+            reached = bool(
+                np.linalg.norm(target - self._ee_position()) <= tolerance_m
+            )
+        self.step_count = 0
+        self._previous_ee_position = self._ee_position()
+        observation = self._observation()
+        self._previous_ee_position = observation["ee_position"].astype(np.float64)
+        return observation, {
+            "ok": bool(valid and reached),
+            "steps": performed_steps,
+            "target_reached": bool(reached),
+        }
+
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None:
             self.np_random = np.random.default_rng(seed)
         options = options or {}
         self._reset_physics()
-        self._randomize_objects()
+        explicit_layout = options.get("object_xy")
+        if explicit_layout is None:
+            self._randomize_objects()
+        else:
+            self._set_object_xy(explicit_layout)
         requested_goal = options.get("goal_index")
         self.goal_index = (
             int(requested_goal)
@@ -324,13 +474,13 @@ class SawyerGoalQEnv(gym.Env):
             action *= self.max_action_m / max(action_norm, 1e-12)
 
         before = self._ee_position()
-        try:
-            joint_target = self.relaxed_ik.solve_velocity(
-                action.tolist(), [0.0, 0.0, 0.0], [0.0] * 6
-            )
-            ik_valid = self._apply_joint_target(joint_target)
-        except Exception:
-            ik_valid = False
+        before_joint = self._arm_qpos()
+        ik_valid = self._solve_cartesian_action(action)
+        after_joint = self._arm_qpos()
+        max_joint_delta = float(np.max(np.abs(after_joint - before_joint)))
+        dangerous_joint_motion = bool(
+            max_joint_delta > self.dangerous_joint_delta_rad
+        )
         self.step_count += 1
         observation = self._observation()
         after = observation["ee_position"].astype(np.float64)
@@ -343,6 +493,13 @@ class SawyerGoalQEnv(gym.Env):
             or np.any(self._arm_qpos() >= self.model.jnt_range[self.arm_joint_ids, 1] - 1e-3)
         )
         reached = bool(goal_distance <= self.goal_radius_m)
+        safe_reached = bool(
+            reached
+            and ik_valid
+            and not collision
+            and not joint_limited
+            and not dangerous_joint_motion
+        )
         truncated = bool(self.step_count >= self.max_episode_steps)
 
         cost_components = {
@@ -351,9 +508,12 @@ class SawyerGoalQEnv(gym.Env):
             "collision": 25.0 if collision else 0.0,
             "joint_limit": 10.0 if joint_limited else 0.0,
             "ik_failure": 25.0 if not ik_valid else 0.0,
+            "dangerous_joint_motion": (
+                15.0 if dangerous_joint_motion else 0.0
+            ),
         }
         cost = float(sum(cost_components.values()))
-        if reached:
+        if safe_reached:
             cost = 0.0
         reward = -cost
         info = {
@@ -365,10 +525,12 @@ class SawyerGoalQEnv(gym.Env):
             "collision": collision,
             "joint_limited": joint_limited,
             "ik_valid": ik_valid,
+            "dangerous_joint_motion": dangerous_joint_motion,
+            "max_joint_delta_rad": max_joint_delta,
             "requested_action_xyz": action.astype(float).tolist(),
             "executed_ee_delta_xyz": (after - before).astype(float).tolist(),
         }
-        return observation, reward, reached, truncated, info
+        return observation, reward, safe_reached, truncated, info
 
     def close(self):
         if self.relaxed_ik is not None and getattr(self.relaxed_ik, "obj", None):

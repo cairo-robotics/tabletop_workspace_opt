@@ -1,0 +1,112 @@
+{
+  "layout_id": "breakfast_random_011",
+  "start_pose": [
+    0.452,
+    0.16,
+    0.42
+  ],
+  "objects": [
+    {
+      "id": "cereal_cheerios",
+      "name": "cereal_cheerios",
+      "group": "ingredient",
+      "template": "cereal",
+      "pose": [
+        0.6461262680536454,
+        0.33904143692474814,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.4301262680536454,
+        0.33904143692474814,
+        0.16
+      ],
+      "radius_m": 0.08902246907382427
+    },
+    {
+      "id": "cereal_froot_loops",
+      "name": "cereal_froot_loops",
+      "group": "ingredient",
+      "template": "cereal",
+      "pose": [
+        0.6773760963508381,
+        -0.23964158156753781,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.4613760963508381,
+        -0.23964158156753781,
+        0.16
+      ],
+      "radius_m": 0.08902246907382427
+    },
+    {
+      "id": "chocolate_powder",
+      "name": "chocolate_powder",
+      "group": "ingredient",
+      "template": "cereal",
+      "pose": [
+        0.6685626332607644,
+        0.20566635340349032,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.4525626332607644,
+        0.20566635340349032,
+        0.16
+      ],
+      "radius_m": 0.08902246907382427
+    },
+    {
+      "id": "milk_whole",
+      "name": "milk_whole",
+      "group": "milk",
+      "template": "milk",
+      "pose": [
+        0.7253153191760209,
+        -0.09798655432388614,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.5453153191760208,
+        -0.09798655432388614,
+        0.16
+      ],
+      "radius_m": 0.058309518948453
+    },
+    {
+      "id": "milk_oat",
+      "name": "milk_oat",
+      "group": "milk",
+      "template": "milk",
+      "pose": [
+        0.64250908429537,
+        -0.3590622221130761,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.46250908429536997,
+        -0.3590622221130761,
+        0.16
+      ],
+      "radius_m": 0.058309518948453
+    },
+    {
+      "id": "milk_soy",
+      "name": "milk_soy",
+      "group": "milk",
+      "template": "milk",
+      "pose": [
+        0.727012843689695,
+        0.013065499645565304,
+        0.1
+      ],
+      "pregrasp_pose": [
+        0.5470128436896949,
+        0.013065499645565304,
+        0.16
+      ],
+      "radius_m": 0.058309518948453
+    }
+  ]
+}

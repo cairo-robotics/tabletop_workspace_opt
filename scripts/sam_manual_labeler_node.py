@@ -6,6 +6,7 @@ import copy
 import json
 import math
 import os
+import threading
 from contextlib import nullcontext
 
 import cv2
@@ -241,6 +242,7 @@ class SamManualLabelerNode:
         self.load_from_yaml = bool(rospy.get_param("~load_from_yaml", False))
 
         self.bridge = CvBridge()
+        self.image_state_lock = threading.Lock()
         self.tf_buffer = tf2_ros.Buffer(cache_time=rospy.Duration(10.0))
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer)
         self.camera_matrix = None
@@ -310,6 +312,11 @@ class SamManualLabelerNode:
             self.active_sam_device = target_device
             rospy.loginfo("[sam_manual_labeler_node] SAM predictor loaded on %s", target_device)
         except Exception as exc:
+            if target_device != "cpu" and self.sam_cpu_fallback_on_oom:
+                rospy.logwarn("[sam_manual_labeler_node] SAM load on %s failed, retrying on CPU: %s", target_device, exc)
+                self._load_predictor(device_override="cpu")
+                if self.predictor is not None:
+                    return
             self._publish_status("sam_model_load_failed {}".format(exc))
 
     def _load_snapshot_if_requested(self):
@@ -370,14 +377,19 @@ class SamManualLabelerNode:
         self.current_phase = str(msg.data).strip().lower() or "scan_workspace"
 
     def _camera_info_cb(self, msg):
-        self.camera_matrix = np.array(msg.K, dtype=np.float64).reshape(3, 3)
+        camera_matrix = np.array(msg.K, dtype=np.float64).reshape(3, 3)
+        with self.image_state_lock:
+            self.camera_matrix = camera_matrix
 
     def _image_cb(self, msg):
         try:
-            self.latest_image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
-            self.latest_image_stamp = msg.header.stamp if msg.header.stamp != rospy.Time() else rospy.Time.now()
-            if msg.header.frame_id:
-                self.camera_frame = str(msg.header.frame_id).strip()
+            image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+            stamp = msg.header.stamp if msg.header.stamp != rospy.Time() else rospy.Time.now()
+            with self.image_state_lock:
+                self.latest_image = image
+                self.latest_image_stamp = stamp
+                if msg.header.frame_id:
+                    self.camera_frame = str(msg.header.frame_id).strip()
         except Exception as exc:
             rospy.logwarn_throttle(2.0, "[sam_manual_labeler_node] image decode failed: %s", exc)
 
@@ -425,7 +437,8 @@ class SamManualLabelerNode:
             self._publish_status("manual_labels_cleared")
         self._publish_state()
 
-    def _lookup_base_to_camera(self, stamp):
+    def _lookup_base_to_camera(self, stamp, camera_frame=None):
+        camera_frame = str(camera_frame or self.camera_frame).strip()
         timeout = rospy.Duration(max(0.05, self.tf_lookup_timeout_sec))
         attempts = []
         if stamp not in (None, rospy.Time()):
@@ -434,13 +447,14 @@ class SamManualLabelerNode:
         last_error = ""
         for label, query_stamp in attempts:
             try:
-                tf_msg = self.tf_buffer.lookup_transform(self.base_frame, self.camera_frame, query_stamp, timeout)
+                tf_msg = self.tf_buffer.lookup_transform(self.base_frame, camera_frame, query_stamp, timeout)
                 return _tf_to_matrix(tf_msg), label
             except (tf2_ros.LookupException, tf2_ros.ConnectivityException, tf2_ros.ExtrapolationException) as exc:
                 last_error = "{}: {}".format(label, exc)
         return None, last_error
 
-    def _compute_birdseye_geometry(self, T_base_cam):
+    def _compute_birdseye_geometry(self, T_base_cam, camera_matrix=None):
+        camera_matrix = self.camera_matrix if camera_matrix is None else camera_matrix
         x_min = float(self.table_roi_min_xy[0])
         y_min = float(self.table_roi_min_xy[1])
         x_max = float(self.table_roi_max_xy[0])
@@ -452,7 +466,7 @@ class SamManualLabelerNode:
         dst_points = np.array([[0.0, 0.0], [float(width_px - 1), 0.0], [float(width_px - 1), float(height_px - 1)], [0.0, float(height_px - 1)]], dtype=np.float32)
         corners_base = [[x_min, y_max, self.table_z], [x_max, y_max, self.table_z], [x_max, y_min, self.table_z], [x_min, y_min, self.table_z]]
         for corner in corners_base:
-            uv = _project_base_point_to_image(corner, T_base_cam, self.camera_matrix)
+            uv = _project_base_point_to_image(corner, T_base_cam, camera_matrix)
             if uv is None:
                 return None
             src_points.append(uv)
@@ -562,8 +576,22 @@ class SamManualLabelerNode:
         raise RuntimeError("sam_predict_failed_no_retry_limit")
 
     def _segment_click(self, payload):
-        if self.predictor is None or self.latest_image is None or self.camera_matrix is None:
-            self._publish_status("manual_click_rejected_not_ready")
+        with self.image_state_lock:
+            image = None if self.latest_image is None else self.latest_image.copy()
+            image_stamp = self.latest_image_stamp
+            camera_frame = self.camera_frame
+            camera_matrix = (
+                None if self.camera_matrix is None else self.camera_matrix.copy()
+            )
+        missing = []
+        if self.predictor is None:
+            missing.append("sam_predictor")
+        if image is None:
+            missing.append("image")
+        if camera_matrix is None:
+            missing.append("camera_info")
+        if missing:
+            self._publish_status("manual_click_rejected_not_ready missing={}".format(",".join(missing)))
             return
         try:
             u = float(payload.get("u"))
@@ -571,7 +599,6 @@ class SamManualLabelerNode:
         except Exception:
             self._publish_status("manual_click_invalid_uv")
             return
-        image = self.latest_image
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         try:
             masks, scores, scale = self._predict_with_retries(rgb, u, v)
@@ -606,20 +633,39 @@ class SamManualLabelerNode:
         else:
             rect = cv2.minAreaRect(contour)
             center_uv = np.array(rect[0], dtype=np.float64)
-        T_base_cam, tf_info = self._lookup_base_to_camera(self.latest_image_stamp)
+        T_base_cam, tf_info = self._lookup_base_to_camera(image_stamp, camera_frame)
         if T_base_cam is None:
             self._publish_status("manual_segment_tf_failed {}".format(tf_info))
             return
         if tf_info != "image_stamp":
             rospy.logwarn_throttle(2.0, "[sam_manual_labeler_node] using %s TF fallback for click segmentation", tf_info)
-        birdseye = self._compute_birdseye_geometry(T_base_cam)
+        birdseye = self._compute_birdseye_geometry(T_base_cam, camera_matrix)
         if birdseye is None:
             self._publish_status("manual_segment_birdseye_failed")
             return
         birdseye_mask = cv2.warpPerspective(clean_mask * 255, birdseye["H_img_to_be"], (birdseye["width_px"], birdseye["height_px"]), flags=cv2.INTER_NEAREST)
         be_contours, _ = cv2.findContours(birdseye_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not be_contours:
-            self._publish_status("manual_segment_be_contour_failed")
+            projected_center = cv2.perspectiveTransform(
+                np.array([[[center_uv[0], center_uv[1]]]], dtype=np.float32),
+                birdseye["H_img_to_be"],
+            )[0, 0]
+            projected_xy = self._birdseye_pixel_to_table_xy(projected_center, birdseye)
+            inside = (
+                0.0 <= float(projected_center[0]) < float(birdseye["width_px"])
+                and 0.0 <= float(projected_center[1]) < float(birdseye["height_px"])
+            )
+            self._publish_status(
+                "manual_segment_be_contour_failed source_px={} warped_px={} "
+                "projected_xy=({:.3f},{:.3f}) projected_inside={} tf={}".format(
+                    int(np.count_nonzero(clean_mask)),
+                    int(np.count_nonzero(birdseye_mask)),
+                    float(projected_xy[0]),
+                    float(projected_xy[1]),
+                    str(bool(inside)).lower(),
+                    tf_info,
+                )
+            )
             return
         be_contour = max(be_contours, key=cv2.contourArea)
         (be_cx, be_cy), be_radius_px = cv2.minEnclosingCircle(be_contour)
@@ -629,6 +675,7 @@ class SamManualLabelerNode:
             "center_uv": center_uv,
             "center_xy": self._birdseye_pixel_to_table_xy([be_cx, be_cy], birdseye),
             "radius_m": float(be_radius_px) * float(birdseye["resolution"]),
+            "image_stamp": image_stamp,
         }
         self.pending_observed = observed
         self.pending_click_uv = [float(u), float(v)]
@@ -641,7 +688,10 @@ class SamManualLabelerNode:
             self._publish_status("manual_assign_failed")
             return
         candidate_id = int(meta["candidate_id"])
-        self.labeled_objects[candidate_id] = self._build_solution(self.pending_observed, meta, self.latest_image_stamp)
+        observation_stamp = self.pending_observed.get("image_stamp", rospy.Time.now())
+        self.labeled_objects[candidate_id] = self._build_solution(
+            self.pending_observed, meta, observation_stamp
+        )
         self.pending_observed = None
         self.pending_click_uv = None
         self._save_snapshot_if_enabled()

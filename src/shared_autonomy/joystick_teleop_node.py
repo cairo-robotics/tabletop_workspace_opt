@@ -6,6 +6,7 @@ gripper open/close actions. Publishes smoothed velocity goals for RelaxedIK.
 """
 
 import argparse
+import json
 import rospy
 import intera_interface
 import intera_external_devices
@@ -13,7 +14,7 @@ from geometry_msgs.msg import Pose, Twist
 from intera_core_msgs.msg import EndpointState
 from relaxed_ik_ros1.msg import EEPoseGoals, EEVelGoals
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, Float32MultiArray
+from std_msgs.msg import Bool, Float32MultiArray, String
 from intera_interface import CHECK_VERSION, RobotEnable
 import rospkg
 import roslib
@@ -67,6 +68,15 @@ class JoystickInput:
             0.0,
             float(rospy.get_param("~pomdp_assist_max_linear_mps", 0.008)),
         )
+        self.ik_safety_status_topic = str(
+            rospy.get_param(
+                "~ik_safety_status_topic",
+                "/joint_velocity_controller/safety_status",
+            )
+        ).strip()
+        self.ik_resync_pose_publish_count = max(
+            1, int(rospy.get_param("~ik_resync_pose_publish_count", 8))
+        )
 
         # State
         self.linear = [0.0, 0.0, 0.0]
@@ -78,7 +88,10 @@ class JoystickInput:
         self.latest_pomdp_assist = [0.0, 0.0, 0.0]
         self.latest_pomdp_assist_time = 0.0
         self.pomdp_assist_active = False
-        self.reanchor_goal_on_resume = False
+        # Do not let the first zero-velocity command preserve RelaxedIK's
+        # configured startup pose when the physical arm starts elsewhere.
+        self.reanchor_goal_on_resume = True
+        self.reanchor_pose_cycles_remaining = self.ik_resync_pose_publish_count
 
         self.limb = limb
         self.gripper = None
@@ -100,6 +113,12 @@ class JoystickInput:
             rospy.get_param("~pause_topic", "/shared_autonomy/home_motion_active"),
             Bool,
             self.pause_callback,
+            queue_size=1,
+        )
+        rospy.Subscriber(
+            self.ik_safety_status_topic,
+            String,
+            self.ik_safety_status_callback,
             queue_size=1,
         )
         if self.enable_pomdp_assist_velocity:
@@ -136,6 +155,9 @@ class JoystickInput:
         self.smoothed_linear = [0.0, 0.0, 0.0]
         self.smoothed_angular = [0.0, 0.0, 0.0]
         self.reanchor_goal_on_resume = bool(on_resume_reanchor) and not paused
+        self.reanchor_pose_cycles_remaining = (
+            self.ik_resync_pose_publish_count if self.reanchor_goal_on_resume else 0
+        )
 
     def pause_callback(self, msg):
         was_paused = self.paused
@@ -144,6 +166,26 @@ class JoystickInput:
             self._set_motion_pause_state(paused=True, on_resume_reanchor=False)
         elif was_paused:
             self._set_motion_pause_state(paused=False, on_resume_reanchor=True)
+
+    def ik_safety_status_callback(self, msg):
+        """Re-anchor Cartesian integration after a recoverable IK discontinuity."""
+        try:
+            payload = json.loads(str(msg.data))
+        except (TypeError, ValueError):
+            return
+        if str(payload.get("event") or "") != "ik_target_resync":
+            return
+        if self.reanchor_goal_on_resume:
+            return
+
+        # The joint controller has already reseeded RelaxedIK with the physical
+        # joint state. Reset its Cartesian integration origin on the next timer
+        # cycle before accepting any more velocity commands.
+        self._set_motion_pause_state(paused=False, on_resume_reanchor=True)
+        rospy.logwarn_throttle(
+            1.0,
+            "[joystick_teleop] re-anchoring Cartesian goal after IK target resync",
+        )
 
     def _publish_current_pose_goal(self):
         if self.latest_endpoint_pose is None:
@@ -259,15 +301,19 @@ class JoystickInput:
         msg = EEVelGoals()
 
         if self.paused:
-            for _ in range(self.robot.num_chain):
-                msg.ee_vels.append(Twist())
-                msg.tolerances.append(Twist())
-            self.ee_vel_goals_pub.publish(msg)
+            # The arm may be moving through Intera directly (for example Send
+            # Home). Publishing zero Cartesian velocity here would make
+            # RelaxedIK keep solving for its stale pre-pause pose.
             return
 
         if self.reanchor_goal_on_resume:
             if self._publish_current_pose_goal():
-                self.reanchor_goal_on_resume = False
+                self.reanchor_pose_cycles_remaining -= 1
+                if self.reanchor_pose_cycles_remaining <= 0:
+                    self.reanchor_goal_on_resume = False
+            # Keep pose and velocity commands in separate timer cycles so the
+            # pose re-anchor is processed before velocity integration resumes.
+            return
 
         assist_linear = self._fresh_pomdp_assist_velocity()
         if assist_linear is None:

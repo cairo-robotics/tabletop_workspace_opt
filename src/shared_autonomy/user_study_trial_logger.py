@@ -100,6 +100,9 @@ class UserStudyTrialLogger:
         self.distribution_snapshot_period_sec = float(rospy.get_param("~distribution_snapshot_period_sec", 0.5))
         self.max_casper_prediction_entries = int(rospy.get_param("~max_casper_prediction_entries", 120))
         self.max_promptdp_prediction_entries = int(rospy.get_param("~max_promptdp_prediction_entries", 120))
+        self.manual_intent_trial_control = bool(
+            rospy.get_param("~manual_intent_trial_control", False)
+        )
         self.lock = threading.RLock()
         self.run_trial_counts = {}
 
@@ -271,7 +274,7 @@ class UserStudyTrialLogger:
                     failure_reason="context_changed" if new_key else "context_cleared",
                 )
 
-            if new_key is not None:
+            if new_key is not None and not self.manual_intent_trial_control:
                 self._start_trial_locked(context)
 
     def _run_key(self, context):
@@ -323,6 +326,9 @@ class UserStudyTrialLogger:
             "target_completion_categories": list(context.get("completion_categories") or []),
             "min_required_recorded_count": int(context.get("min_required_recorded_count") or 0),
             "target_source": str(context.get("target_source") or "").strip(),
+            "intended_target_id": str(context.get("intended_target_id") or "").strip(),
+            "intended_target_label": str(context.get("intended_target_label") or "").strip(),
+            "intended_target_name": str(context.get("intended_target_name") or "").strip(),
             "allowed_ids_start": allowed_ids,
             "allowed_ids_end": [],
             "candidate_labels_start": candidate_labels,
@@ -549,10 +555,34 @@ class UserStudyTrialLogger:
             return
 
         with self.lock:
+            event_name = str(event.get("event", "")).strip().lower()
+            if event_name == "start_intent_trial" and self.manual_intent_trial_control:
+                # Arm/reset only. The measured trial begins on the first
+                # meaningful joystick input, reported as early_motion_started.
+                if self.current_trial is not None:
+                    self._finalize_trial_locked(success=False, failure_reason="restarted")
+                return
+
+            if event_name == "early_motion_started" and self.manual_intent_trial_control:
+                if self.current_trial is not None:
+                    self._finalize_trial_locked(success=False, failure_reason="restarted")
+                if self._context_key(self.current_context) is not None:
+                    context = dict(self.current_context)
+                    intended_label = str(event.get("intended_target_label") or "").strip()
+                    intended_id = str(event.get("intended_target_id") or "").strip()
+                    intended_name = str(event.get("intended_target_name") or "").strip()
+                    if intended_label:
+                        context["completion_label"] = intended_label
+                        context["completion_labels"] = [intended_label]
+                    context["intended_target_id"] = intended_id
+                    context["intended_target_label"] = intended_label
+                    context["intended_target_name"] = intended_name
+                    self._start_trial_locked(context)
+                return
+
             if self.current_trial is None:
                 return
 
-            event_name = str(event.get("event", "")).strip().lower()
             now_sec = float(event.get("stamp", rospy.Time.now().to_sec()))
             expected_terminal_event = self._expected_terminal_event(self.current_trial)
             terminal_success_event = event_name == expected_terminal_event
@@ -610,6 +640,29 @@ class UserStudyTrialLogger:
 
             if event_name == "confirm_timeout":
                 self.current_trial["timeout_count"] += 1
+                return
+
+            if event_name == "end_intent_trial":
+                # Inference-only experiments deliberately stop at commit and do
+                # not emit grasp_complete.
+                completed_context = dict(self.current_context)
+                has_commit = bool(str(self.current_trial.get("committed_goal_label") or "").strip())
+                inferred_correct = self._matches_target(self.top_goal_label)
+                inference_available = bool(str(self.top_goal_label or "").strip())
+                success = inferred_correct if self.manual_intent_trial_control else has_commit
+                if success:
+                    failure_reason = ""
+                elif self.manual_intent_trial_control:
+                    failure_reason = "wrong_inference" if inference_available else "no_inference"
+                else:
+                    failure_reason = "no_commit"
+                self._finalize_trial_locked(
+                    success=success,
+                    failure_reason=failure_reason,
+                )
+                if (not self.manual_intent_trial_control
+                        and self._context_key(completed_context) is not None):
+                    self._start_trial_locked(completed_context)
                 return
 
             if event_name == "auto_start":

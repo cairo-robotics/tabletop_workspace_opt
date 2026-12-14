@@ -1,0 +1,929 @@
+{
+  "canonical_radii_m": [
+    0.035,
+    0.035,
+    0.035,
+    0.035,
+    0.049497,
+    0.035,
+    0.035
+  ],
+  "center_reach_bounds": {
+    "x": [
+      0.3,
+      0.82
+    ],
+    "y": [
+      -0.3,
+      0.3
+    ]
+  },
+  "clearance_m": 0.012,
+  "count": 100,
+  "layouts": [
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5519988961203833,
+        "mean_start_distance_m": 0.39968042853634167,
+        "min_surface_clearance_m": 0.033737187675888375
+      },
+      "file": "random_layout_000.json",
+      "layout_id": "random_7cm_000"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5290666076218044,
+        "mean_start_distance_m": 0.4072700642043521,
+        "min_surface_clearance_m": 0.022339723147411103
+      },
+      "file": "random_layout_001.json",
+      "layout_id": "random_7cm_001"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6714918205074236,
+        "mean_start_distance_m": 0.4358003642400489,
+        "min_surface_clearance_m": 0.036587690630860106
+      },
+      "file": "random_layout_002.json",
+      "layout_id": "random_7cm_002"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5644788768915661,
+        "mean_start_distance_m": 0.431850187840318,
+        "min_surface_clearance_m": 0.027575538608441308
+      },
+      "file": "random_layout_003.json",
+      "layout_id": "random_7cm_003"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6711690593724501,
+        "mean_start_distance_m": 0.40640055224825467,
+        "min_surface_clearance_m": 0.03603632480829945
+      },
+      "file": "random_layout_004.json",
+      "layout_id": "random_7cm_004"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6872838175922145,
+        "mean_start_distance_m": 0.3693408882133317,
+        "min_surface_clearance_m": 0.05288173701628095
+      },
+      "file": "random_layout_005.json",
+      "layout_id": "random_7cm_005"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5934714824391459,
+        "mean_start_distance_m": 0.39563189715145797,
+        "min_surface_clearance_m": 0.03247825101599518
+      },
+      "file": "random_layout_006.json",
+      "layout_id": "random_7cm_006"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6371135078431948,
+        "mean_start_distance_m": 0.4353296478223281,
+        "min_surface_clearance_m": 0.03827552822433036
+      },
+      "file": "random_layout_007.json",
+      "layout_id": "random_7cm_007"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.612732723879522,
+        "mean_start_distance_m": 0.43697738314685236,
+        "min_surface_clearance_m": 0.016255515317175062
+      },
+      "file": "random_layout_008.json",
+      "layout_id": "random_7cm_008"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5654026068078594,
+        "mean_start_distance_m": 0.3733047639570031,
+        "min_surface_clearance_m": 0.03887901311145571
+      },
+      "file": "random_layout_009.json",
+      "layout_id": "random_7cm_009"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.7081097475753046,
+        "mean_start_distance_m": 0.4089830871444717,
+        "min_surface_clearance_m": 0.08439500251613535
+      },
+      "file": "random_layout_010.json",
+      "layout_id": "random_7cm_010"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.588055387357495,
+        "mean_start_distance_m": 0.3898258176659573,
+        "min_surface_clearance_m": 0.05767024523390166
+      },
+      "file": "random_layout_011.json",
+      "layout_id": "random_7cm_011"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5724762061385343,
+        "mean_start_distance_m": 0.3693674446694852,
+        "min_surface_clearance_m": 0.01516268928055775
+      },
+      "file": "random_layout_012.json",
+      "layout_id": "random_7cm_012"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5325556130928578,
+        "mean_start_distance_m": 0.36759269358899127,
+        "min_surface_clearance_m": 0.021495139749879266
+      },
+      "file": "random_layout_013.json",
+      "layout_id": "random_7cm_013"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5693361951706539,
+        "mean_start_distance_m": 0.44252957424300543,
+        "min_surface_clearance_m": 0.014773742863537331
+      },
+      "file": "random_layout_014.json",
+      "layout_id": "random_7cm_014"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5879169375050919,
+        "mean_start_distance_m": 0.39306188366545836,
+        "min_surface_clearance_m": 0.018450396489285786
+      },
+      "file": "random_layout_015.json",
+      "layout_id": "random_7cm_015"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5756414398207098,
+        "mean_start_distance_m": 0.4021403971506521,
+        "min_surface_clearance_m": 0.022696360213324607
+      },
+      "file": "random_layout_016.json",
+      "layout_id": "random_7cm_016"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.7099645203544258,
+        "mean_start_distance_m": 0.407760109449974,
+        "min_surface_clearance_m": 0.036289734165284485
+      },
+      "file": "random_layout_017.json",
+      "layout_id": "random_7cm_017"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5957796983226411,
+        "mean_start_distance_m": 0.356586174162928,
+        "min_surface_clearance_m": 0.05569785707939834
+      },
+      "file": "random_layout_018.json",
+      "layout_id": "random_7cm_018"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6663183494824068,
+        "mean_start_distance_m": 0.4471893919232545,
+        "min_surface_clearance_m": 0.039841876386242744
+      },
+      "file": "random_layout_019.json",
+      "layout_id": "random_7cm_019"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5120505903476242,
+        "mean_start_distance_m": 0.3607736918300305,
+        "min_surface_clearance_m": 0.045557798749671294
+      },
+      "file": "random_layout_020.json",
+      "layout_id": "random_7cm_020"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.635350545530595,
+        "mean_start_distance_m": 0.4068886813015718,
+        "min_surface_clearance_m": 0.06931647067704105
+      },
+      "file": "random_layout_021.json",
+      "layout_id": "random_7cm_021"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5800997640625191,
+        "mean_start_distance_m": 0.40930133106295363,
+        "min_surface_clearance_m": 0.013961785538288043
+      },
+      "file": "random_layout_022.json",
+      "layout_id": "random_7cm_022"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6453169758572486,
+        "mean_start_distance_m": 0.4570039776865265,
+        "min_surface_clearance_m": 0.059994075569704
+      },
+      "file": "random_layout_023.json",
+      "layout_id": "random_7cm_023"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.7037906592291482,
+        "mean_start_distance_m": 0.4458862176346235,
+        "min_surface_clearance_m": 0.026433678384788634
+      },
+      "file": "random_layout_024.json",
+      "layout_id": "random_7cm_024"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5676188534650051,
+        "mean_start_distance_m": 0.3160171313089129,
+        "min_surface_clearance_m": 0.016887107623017858
+      },
+      "file": "random_layout_025.json",
+      "layout_id": "random_7cm_025"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5961395234057322,
+        "mean_start_distance_m": 0.4205523857961923,
+        "min_surface_clearance_m": 0.08031313375870053
+      },
+      "file": "random_layout_026.json",
+      "layout_id": "random_7cm_026"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6037772422486545,
+        "mean_start_distance_m": 0.4120217121398045,
+        "min_surface_clearance_m": 0.06226366065146978
+      },
+      "file": "random_layout_027.json",
+      "layout_id": "random_7cm_027"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.603217323649271,
+        "mean_start_distance_m": 0.41631369723532824,
+        "min_surface_clearance_m": 0.02050777208974114
+      },
+      "file": "random_layout_028.json",
+      "layout_id": "random_7cm_028"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6393610872444948,
+        "mean_start_distance_m": 0.38918318310908256,
+        "min_surface_clearance_m": 0.012693935681704169
+      },
+      "file": "random_layout_029.json",
+      "layout_id": "random_7cm_029"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5979453233972476,
+        "mean_start_distance_m": 0.44563107622959486,
+        "min_surface_clearance_m": 0.025906391123488873
+      },
+      "file": "random_layout_030.json",
+      "layout_id": "random_7cm_030"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5252938444363299,
+        "mean_start_distance_m": 0.3757804623162892,
+        "min_surface_clearance_m": 0.05913328442717061
+      },
+      "file": "random_layout_031.json",
+      "layout_id": "random_7cm_031"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6009884848080621,
+        "mean_start_distance_m": 0.3896544362857453,
+        "min_surface_clearance_m": 0.06812585734141792
+      },
+      "file": "random_layout_032.json",
+      "layout_id": "random_7cm_032"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6142517669523153,
+        "mean_start_distance_m": 0.43737353547370367,
+        "min_surface_clearance_m": 0.03402614288380672
+      },
+      "file": "random_layout_033.json",
+      "layout_id": "random_7cm_033"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5797025783219248,
+        "mean_start_distance_m": 0.38272715711464594,
+        "min_surface_clearance_m": 0.020062511507703232
+      },
+      "file": "random_layout_034.json",
+      "layout_id": "random_7cm_034"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5968439987148054,
+        "mean_start_distance_m": 0.40796690523483636,
+        "min_surface_clearance_m": 0.016761373356739342
+      },
+      "file": "random_layout_035.json",
+      "layout_id": "random_7cm_035"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.4952236848516839,
+        "mean_start_distance_m": 0.3309719608218836,
+        "min_surface_clearance_m": 0.04046393817149045
+      },
+      "file": "random_layout_036.json",
+      "layout_id": "random_7cm_036"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.685082658834821,
+        "mean_start_distance_m": 0.36187055948766594,
+        "min_surface_clearance_m": 0.07702096123579494
+      },
+      "file": "random_layout_037.json",
+      "layout_id": "random_7cm_037"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6064499702247187,
+        "mean_start_distance_m": 0.4423168268581366,
+        "min_surface_clearance_m": 0.04570571626671856
+      },
+      "file": "random_layout_038.json",
+      "layout_id": "random_7cm_038"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6623711068874362,
+        "mean_start_distance_m": 0.5166128574697585,
+        "min_surface_clearance_m": 0.018545996890700245
+      },
+      "file": "random_layout_039.json",
+      "layout_id": "random_7cm_039"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5362385708633606,
+        "mean_start_distance_m": 0.41973031385844345,
+        "min_surface_clearance_m": 0.01341669531903357
+      },
+      "file": "random_layout_040.json",
+      "layout_id": "random_7cm_040"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5530263567445318,
+        "mean_start_distance_m": 0.3888318767518303,
+        "min_surface_clearance_m": 0.026728557449161347
+      },
+      "file": "random_layout_041.json",
+      "layout_id": "random_7cm_041"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6734802926470081,
+        "mean_start_distance_m": 0.4232895443164654,
+        "min_surface_clearance_m": 0.08381755318452776
+      },
+      "file": "random_layout_042.json",
+      "layout_id": "random_7cm_042"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5689556093982111,
+        "mean_start_distance_m": 0.39686654499955143,
+        "min_surface_clearance_m": 0.013550919422167351
+      },
+      "file": "random_layout_043.json",
+      "layout_id": "random_7cm_043"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5648475132089801,
+        "mean_start_distance_m": 0.44474787976349267,
+        "min_surface_clearance_m": 0.01415166545029882
+      },
+      "file": "random_layout_044.json",
+      "layout_id": "random_7cm_044"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.695184223922041,
+        "mean_start_distance_m": 0.4180441389398033,
+        "min_surface_clearance_m": 0.042576874072869614
+      },
+      "file": "random_layout_045.json",
+      "layout_id": "random_7cm_045"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5906426127742266,
+        "mean_start_distance_m": 0.37445615647176567,
+        "min_surface_clearance_m": 0.020510608223924504
+      },
+      "file": "random_layout_046.json",
+      "layout_id": "random_7cm_046"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.4741234074442105,
+        "mean_start_distance_m": 0.3422819191498473,
+        "min_surface_clearance_m": 0.018539473737108653
+      },
+      "file": "random_layout_047.json",
+      "layout_id": "random_7cm_047"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6078204417908151,
+        "mean_start_distance_m": 0.38527002426038714,
+        "min_surface_clearance_m": 0.02444651727911004
+      },
+      "file": "random_layout_048.json",
+      "layout_id": "random_7cm_048"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5185523420078721,
+        "mean_start_distance_m": 0.4062351600221071,
+        "min_surface_clearance_m": 0.015766506470544908
+      },
+      "file": "random_layout_049.json",
+      "layout_id": "random_7cm_049"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.7075379643814883,
+        "mean_start_distance_m": 0.4423959459799356,
+        "min_surface_clearance_m": 0.0556250215834255
+      },
+      "file": "random_layout_050.json",
+      "layout_id": "random_7cm_050"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6069489395073027,
+        "mean_start_distance_m": 0.4170959493710057,
+        "min_surface_clearance_m": 0.028665207041201138
+      },
+      "file": "random_layout_051.json",
+      "layout_id": "random_7cm_051"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6619742910751556,
+        "mean_start_distance_m": 0.523753876671865,
+        "min_surface_clearance_m": 0.0297891233064856
+      },
+      "file": "random_layout_052.json",
+      "layout_id": "random_7cm_052"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5733915787803827,
+        "mean_start_distance_m": 0.39641771814802346,
+        "min_surface_clearance_m": 0.012104585697125123
+      },
+      "file": "random_layout_053.json",
+      "layout_id": "random_7cm_053"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5010973963636929,
+        "mean_start_distance_m": 0.3518479855527238,
+        "min_surface_clearance_m": 0.032838779525227804
+      },
+      "file": "random_layout_054.json",
+      "layout_id": "random_7cm_054"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.583345325588789,
+        "mean_start_distance_m": 0.4361932334762467,
+        "min_surface_clearance_m": 0.013706076057898364
+      },
+      "file": "random_layout_055.json",
+      "layout_id": "random_7cm_055"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.604087379051977,
+        "mean_start_distance_m": 0.3503949688952983,
+        "min_surface_clearance_m": 0.017748511253763893
+      },
+      "file": "random_layout_056.json",
+      "layout_id": "random_7cm_056"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5101089113666215,
+        "mean_start_distance_m": 0.4157851925112939,
+        "min_surface_clearance_m": 0.01827980704595196
+      },
+      "file": "random_layout_057.json",
+      "layout_id": "random_7cm_057"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6821710029464152,
+        "mean_start_distance_m": 0.4589303333587379,
+        "min_surface_clearance_m": 0.023308373839636576
+      },
+      "file": "random_layout_058.json",
+      "layout_id": "random_7cm_058"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.601284088179221,
+        "mean_start_distance_m": 0.3317667777488477,
+        "min_surface_clearance_m": 0.01916307293669342
+      },
+      "file": "random_layout_059.json",
+      "layout_id": "random_7cm_059"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.4724265177139008,
+        "mean_start_distance_m": 0.3797117333738448,
+        "min_surface_clearance_m": 0.019571004970483877
+      },
+      "file": "random_layout_060.json",
+      "layout_id": "random_7cm_060"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.4433840967151673,
+        "mean_start_distance_m": 0.3415582729943978,
+        "min_surface_clearance_m": 0.013324269297470062
+      },
+      "file": "random_layout_061.json",
+      "layout_id": "random_7cm_061"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6650137782089766,
+        "mean_start_distance_m": 0.38624196857744464,
+        "min_surface_clearance_m": 0.020573343440288716
+      },
+      "file": "random_layout_062.json",
+      "layout_id": "random_7cm_062"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.608726665035188,
+        "mean_start_distance_m": 0.3611695838506185,
+        "min_surface_clearance_m": 0.012681645889806775
+      },
+      "file": "random_layout_063.json",
+      "layout_id": "random_7cm_063"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.576913032044497,
+        "mean_start_distance_m": 0.4448541905963828,
+        "min_surface_clearance_m": 0.03054747426990284
+      },
+      "file": "random_layout_064.json",
+      "layout_id": "random_7cm_064"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5999324452946008,
+        "mean_start_distance_m": 0.433815355141599,
+        "min_surface_clearance_m": 0.02029803176451897
+      },
+      "file": "random_layout_065.json",
+      "layout_id": "random_7cm_065"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6815613748803179,
+        "mean_start_distance_m": 0.5089048456249649,
+        "min_surface_clearance_m": 0.04870476865549557
+      },
+      "file": "random_layout_066.json",
+      "layout_id": "random_7cm_066"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.7043942544482502,
+        "mean_start_distance_m": 0.49377863739678773,
+        "min_surface_clearance_m": 0.023852994700709285
+      },
+      "file": "random_layout_067.json",
+      "layout_id": "random_7cm_067"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6174052399516962,
+        "mean_start_distance_m": 0.45516257262118553,
+        "min_surface_clearance_m": 0.029781776383569353
+      },
+      "file": "random_layout_068.json",
+      "layout_id": "random_7cm_068"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6739884299725251,
+        "mean_start_distance_m": 0.3830261555817446,
+        "min_surface_clearance_m": 0.012153946399763402
+      },
+      "file": "random_layout_069.json",
+      "layout_id": "random_7cm_069"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5351372017311967,
+        "mean_start_distance_m": 0.3340326788418661,
+        "min_surface_clearance_m": 0.054506918297237014
+      },
+      "file": "random_layout_070.json",
+      "layout_id": "random_7cm_070"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6076228609990476,
+        "mean_start_distance_m": 0.42231276229591364,
+        "min_surface_clearance_m": 0.03398369058207906
+      },
+      "file": "random_layout_071.json",
+      "layout_id": "random_7cm_071"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5510626775335201,
+        "mean_start_distance_m": 0.3564984891460351,
+        "min_surface_clearance_m": 0.015465221771322868
+      },
+      "file": "random_layout_072.json",
+      "layout_id": "random_7cm_072"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5955945347721484,
+        "mean_start_distance_m": 0.42055832451535186,
+        "min_surface_clearance_m": 0.02510094502847965
+      },
+      "file": "random_layout_073.json",
+      "layout_id": "random_7cm_073"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5706440242745271,
+        "mean_start_distance_m": 0.42988421532113164,
+        "min_surface_clearance_m": 0.016237002759889263
+      },
+      "file": "random_layout_074.json",
+      "layout_id": "random_7cm_074"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5654867522433055,
+        "mean_start_distance_m": 0.4662311986941848,
+        "min_surface_clearance_m": 0.03371162958633585
+      },
+      "file": "random_layout_075.json",
+      "layout_id": "random_7cm_075"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5230402138533011,
+        "mean_start_distance_m": 0.3821823018264666,
+        "min_surface_clearance_m": 0.032850789637096894
+      },
+      "file": "random_layout_076.json",
+      "layout_id": "random_7cm_076"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5310515541496656,
+        "mean_start_distance_m": 0.37286482992938114,
+        "min_surface_clearance_m": 0.04480893497180706
+      },
+      "file": "random_layout_077.json",
+      "layout_id": "random_7cm_077"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5953273103920221,
+        "mean_start_distance_m": 0.447700374944482,
+        "min_surface_clearance_m": 0.027497458090917318
+      },
+      "file": "random_layout_078.json",
+      "layout_id": "random_7cm_078"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.605560108935225,
+        "mean_start_distance_m": 0.418626128091406,
+        "min_surface_clearance_m": 0.03648333528616282
+      },
+      "file": "random_layout_079.json",
+      "layout_id": "random_7cm_079"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6837312595949528,
+        "mean_start_distance_m": 0.42564801178055134,
+        "min_surface_clearance_m": 0.02536434091184811
+      },
+      "file": "random_layout_080.json",
+      "layout_id": "random_7cm_080"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6334649844669656,
+        "mean_start_distance_m": 0.3365977675185943,
+        "min_surface_clearance_m": 0.030173895799933362
+      },
+      "file": "random_layout_081.json",
+      "layout_id": "random_7cm_081"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6543507392834429,
+        "mean_start_distance_m": 0.4270243633813133,
+        "min_surface_clearance_m": 0.016634556077856813
+      },
+      "file": "random_layout_082.json",
+      "layout_id": "random_7cm_082"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5758634084067485,
+        "mean_start_distance_m": 0.44197843514722795,
+        "min_surface_clearance_m": 0.021239143210428524
+      },
+      "file": "random_layout_083.json",
+      "layout_id": "random_7cm_083"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6382464052278277,
+        "mean_start_distance_m": 0.40306211871826686,
+        "min_surface_clearance_m": 0.02598748801663618
+      },
+      "file": "random_layout_084.json",
+      "layout_id": "random_7cm_084"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6301890965958998,
+        "mean_start_distance_m": 0.38606739333847173,
+        "min_surface_clearance_m": 0.042539734143159744
+      },
+      "file": "random_layout_085.json",
+      "layout_id": "random_7cm_085"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6558876291837923,
+        "mean_start_distance_m": 0.45337839413603087,
+        "min_surface_clearance_m": 0.015904200064444526
+      },
+      "file": "random_layout_086.json",
+      "layout_id": "random_7cm_086"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.621516182064572,
+        "mean_start_distance_m": 0.42360780877257553,
+        "min_surface_clearance_m": 0.037676619150620205
+      },
+      "file": "random_layout_087.json",
+      "layout_id": "random_7cm_087"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6958892162290292,
+        "mean_start_distance_m": 0.44656552650762915,
+        "min_surface_clearance_m": 0.06212064175844387
+      },
+      "file": "random_layout_088.json",
+      "layout_id": "random_7cm_088"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5711353042278536,
+        "mean_start_distance_m": 0.4011323802857181,
+        "min_surface_clearance_m": 0.03268133584745932
+      },
+      "file": "random_layout_089.json",
+      "layout_id": "random_7cm_089"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.654020594465694,
+        "mean_start_distance_m": 0.4273537706158435,
+        "min_surface_clearance_m": 0.06639323044152559
+      },
+      "file": "random_layout_090.json",
+      "layout_id": "random_7cm_090"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6492885867903732,
+        "mean_start_distance_m": 0.43392078641531956,
+        "min_surface_clearance_m": 0.027100669600740007
+      },
+      "file": "random_layout_091.json",
+      "layout_id": "random_7cm_091"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.59616595075162,
+        "mean_start_distance_m": 0.40266543870814414,
+        "min_surface_clearance_m": 0.014184567287910677
+      },
+      "file": "random_layout_092.json",
+      "layout_id": "random_7cm_092"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6836799156293791,
+        "mean_start_distance_m": 0.4727283200982115,
+        "min_surface_clearance_m": 0.03546881865816638
+      },
+      "file": "random_layout_093.json",
+      "layout_id": "random_7cm_093"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5859487241805689,
+        "mean_start_distance_m": 0.4114582904555806,
+        "min_surface_clearance_m": 0.02303568544054059
+      },
+      "file": "random_layout_094.json",
+      "layout_id": "random_7cm_094"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5259408522010555,
+        "mean_start_distance_m": 0.36325846609606305,
+        "min_surface_clearance_m": 0.023490199511163615
+      },
+      "file": "random_layout_095.json",
+      "layout_id": "random_7cm_095"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5588908204150108,
+        "mean_start_distance_m": 0.3761741299923009,
+        "min_surface_clearance_m": 0.031375972305890024
+      },
+      "file": "random_layout_096.json",
+      "layout_id": "random_7cm_096"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.527996698599953,
+        "mean_start_distance_m": 0.3300273654352309,
+        "min_surface_clearance_m": 0.029856774506653777
+      },
+      "file": "random_layout_097.json",
+      "layout_id": "random_7cm_097"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6009740367923428,
+        "mean_start_distance_m": 0.36882526384007264,
+        "min_surface_clearance_m": 0.06881056124284482
+      },
+      "file": "random_layout_098.json",
+      "layout_id": "random_7cm_098"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.571733044661512,
+        "mean_start_distance_m": 0.38351202718506766,
+        "min_surface_clearance_m": 0.03572546606970477
+      },
+      "file": "random_layout_099.json",
+      "layout_id": "random_7cm_099"
+    }
+  ],
+  "plate_clearance_m": 0.02,
+  "plate_radius_m": 0.09,
+  "schema_version": 1,
+  "seed": 2026110201
+}

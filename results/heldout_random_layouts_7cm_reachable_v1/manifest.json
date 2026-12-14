@@ -1,0 +1,119 @@
+{
+  "canonical_radii_m": [
+    0.035,
+    0.035,
+    0.035,
+    0.035,
+    0.049497,
+    0.035,
+    0.035
+  ],
+  "center_reach_bounds": {
+    "x": [
+      0.3,
+      0.82
+    ],
+    "y": [
+      -0.3,
+      0.3
+    ]
+  },
+  "clearance_m": 0.012,
+  "count": 10,
+  "layouts": [
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.4398319547540888,
+        "mean_start_distance_m": 0.30038346289720247,
+        "min_surface_clearance_m": 0.013640600898325167
+      },
+      "file": "random_layout_000.json",
+      "layout_id": "random_7cm_000"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5456043548174345,
+        "mean_start_distance_m": 0.3448197005033867,
+        "min_surface_clearance_m": 0.05588206537352802
+      },
+      "file": "random_layout_001.json",
+      "layout_id": "random_7cm_001"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6159362960953308,
+        "mean_start_distance_m": 0.3902997684916754,
+        "min_surface_clearance_m": 0.05136611922969232
+      },
+      "file": "random_layout_002.json",
+      "layout_id": "random_7cm_002"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5234226299435213,
+        "mean_start_distance_m": 0.3731829548522449,
+        "min_surface_clearance_m": 0.03639742372401575
+      },
+      "file": "random_layout_003.json",
+      "layout_id": "random_7cm_003"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6424222450442175,
+        "mean_start_distance_m": 0.44873277893439123,
+        "min_surface_clearance_m": 0.027456931666260856
+      },
+      "file": "random_layout_004.json",
+      "layout_id": "random_7cm_004"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6438590597734943,
+        "mean_start_distance_m": 0.5132194241536993,
+        "min_surface_clearance_m": 0.04042797402906913
+      },
+      "file": "random_layout_005.json",
+      "layout_id": "random_7cm_005"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5923427998077854,
+        "mean_start_distance_m": 0.42966135918121456,
+        "min_surface_clearance_m": 0.028748499109377962
+      },
+      "file": "random_layout_006.json",
+      "layout_id": "random_7cm_006"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.6854067216148855,
+        "mean_start_distance_m": 0.44901575696672585,
+        "min_surface_clearance_m": 0.013745263722010279
+      },
+      "file": "random_layout_007.json",
+      "layout_id": "random_7cm_007"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5854573635437911,
+        "mean_start_distance_m": 0.38439644102384,
+        "min_surface_clearance_m": 0.02424551479766124
+      },
+      "file": "random_layout_008.json",
+      "layout_id": "random_7cm_008"
+    },
+    {
+      "diagnostics": {
+        "max_start_distance_m": 0.5996501088350583,
+        "mean_start_distance_m": 0.3744376332989403,
+        "min_surface_clearance_m": 0.02432160109638848
+      },
+      "file": "random_layout_009.json",
+      "layout_id": "random_7cm_009"
+    }
+  ],
+  "plate_clearance_m": 0.02,
+  "plate_radius_m": 0.09,
+  "schema_version": 1,
+  "seed": 2026102307
+}

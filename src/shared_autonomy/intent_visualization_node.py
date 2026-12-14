@@ -37,6 +37,9 @@ class IntentViz:
 
         # --- State Variables ---
         self.last_probs = None
+        self.last_raw_probs = []
+        self.last_prob_labels = []
+        self.smoothed_probs_by_label = {}
         self.last_det_labels = []
         self.top_goal_label = None        
         self.current_tracker_point = None
@@ -62,6 +65,13 @@ class IntentViz:
         # --- Topic Names ---
         self.det_topic = rospy.get_param("~det_topic", "/yolo_3d_pose/detections")
         self.prob_topic = rospy.get_param("~prob_topic", "/intent_inference/distribution")
+        self.prob_labels_topic = rospy.get_param(
+            "~prob_labels_topic", "/intent_inference/distribution_labels"
+        )
+        self.probability_smoothing_alpha = max(
+            0.0,
+            min(1.0, float(rospy.get_param("~probability_smoothing_alpha", 0.25))),
+        )
         self.top_goal_topic = rospy.get_param("~top_goal_topic", "/intent_inference/top_goal") 
         self.tracker_point_topic = rospy.get_param("~tracker_point_topic", "/intent_inference/current_tracker_point")
         self.top_pose_topic = rospy.get_param("~top_pose_topic", "/intent_inference/top_pose")
@@ -79,6 +89,7 @@ class IntentViz:
         else:
             raise RuntimeError(f"Unsupported candidate_source '{self.candidate_source}'")
         rospy.Subscriber(self.prob_topic, Float32MultiArray, self.prob_cb, queue_size=1)
+        rospy.Subscriber(self.prob_labels_topic, Int32MultiArray, self.prob_labels_cb, queue_size=1)
         rospy.Subscriber(self.tracker_point_topic, PointStamped, self.tracker_point_cb, queue_size=1)
         rospy.Subscriber(self.top_pose_topic, PoseStamped, self.top_pose_cb, queue_size=1)
         rospy.Subscriber(self.top_goal_topic, String, self.top_goal_cb, queue_size=1)
@@ -190,21 +201,49 @@ class IntentViz:
         """
         Callback for the probability distribution. Updates probabilities for stored objects.
         """
-        prob_data = list(msg.data)
+        prob_data = [max(0.0, float(value)) for value in list(msg.data)]
         with self.lock:
-            if not self.last_det_labels:
-                self.last_probs = prob_data
-                return
+            self.last_raw_probs = prob_data
+            self._update_display_probabilities_locked()
 
-            num_items = min(len(prob_data), len(self.last_det_labels))
-            for i in range(num_items):
-                label = self.last_det_labels[i]
-                prob = prob_data[i]
-                if label in self.all_detected_objects:
-                    pos, _ = self.all_detected_objects[label]
-                    self.all_detected_objects[label] = (pos, prob)
+    def prob_labels_cb(self, msg: Int32MultiArray):
+        with self.lock:
+            self.last_prob_labels = [str(value) for value in list(msg.data)]
+            self._update_display_probabilities_locked()
 
-            self.last_probs = prob_data
+    def _update_display_probabilities_locked(self):
+        if not self.last_raw_probs:
+            self.last_probs = []
+            self.smoothed_probs_by_label = {}
+            return
+
+        labels = list(self.last_prob_labels)
+        if len(labels) != len(self.last_raw_probs):
+            labels = list(self.last_det_labels[:len(self.last_raw_probs)])
+        if len(labels) != len(self.last_raw_probs):
+            return
+
+        alpha = self.probability_smoothing_alpha
+        updated = {}
+        for label, raw_prob in zip(labels, self.last_raw_probs):
+            previous = self.smoothed_probs_by_label.get(label)
+            if previous is None:
+                updated[label] = raw_prob
+            else:
+                updated[label] = (1.0 - alpha) * previous + alpha * raw_prob
+
+        total = sum(updated.values())
+        if total > 1e-12:
+            updated = {label: value / total for label, value in updated.items()}
+
+        self.smoothed_probs_by_label = updated
+        self.last_prob_labels = labels
+        self.last_probs = [updated[label] for label in labels]
+
+        for label, prob in updated.items():
+            if label in self.all_detected_objects:
+                pos, _ = self.all_detected_objects[label]
+                self.all_detected_objects[label] = (pos, prob)
 
     def top_goal_cb(self, msg: String):
         """
@@ -241,7 +280,7 @@ class IntentViz:
         baseline_y = chart_top + BAR_H
 
         with self.lock:
-            names = self.last_det_labels[:] if self.last_det_labels is not None else []
+            names = self.last_prob_labels[:] if self.last_prob_labels else self.last_det_labels[:]
             probs = self.last_probs[:] if self.last_probs is not None else []
             allowed_ids = set(self.allowed_tag_ids)
 

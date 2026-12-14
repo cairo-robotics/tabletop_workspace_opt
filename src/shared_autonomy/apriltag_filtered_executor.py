@@ -775,7 +775,7 @@ class AprilTagFilteredExecutor:
             "grasp_destination", "select_destination", "destination",
             "select_sort_destination", "sort_destination",
             "place_sandwich_item", "sandwich_place",
-        )
+        ) or self._active_label_category() == "destination"
 
     def _active_label_category(self):
         meta = self.label_to_meta.get(self.grasp_complete_label, {})

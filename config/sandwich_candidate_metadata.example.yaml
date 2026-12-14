@@ -5,7 +5,7 @@ candidate_objects:
     grasp_complete_label: bread_bottom_grasp
     grasp_family: top_down_circular
     expected_hsv: [14, 70, 215]
-    nominal_radius_m: 0.030
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.012
     staging_zone_center_xy: [0.34, 0.18]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -16,7 +16,7 @@ candidate_objects:
     grasp_complete_label: beef_patty_grasp
     grasp_family: top_down_circular
     expected_hsv: [10, 125, 120]
-    nominal_radius_m: 0.028
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.008
     staging_zone_center_xy: [0.44, 0.18]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -27,7 +27,7 @@ candidate_objects:
     grasp_complete_label: tomato_grasp
     grasp_family: top_down_circular
     expected_hsv: [3, 185, 220]
-    nominal_radius_m: 0.024
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.004
     staging_zone_center_xy: [0.54, 0.18]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -38,7 +38,7 @@ candidate_objects:
     grasp_complete_label: onion_grasp
     grasp_family: top_down_circular
     expected_hsv: [172, 85, 220]
-    nominal_radius_m: 0.022
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.002
     staging_zone_center_xy: [0.64, 0.18]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -49,7 +49,8 @@ candidate_objects:
     grasp_complete_label: cheese_grasp
     grasp_family: top_down_circular
     expected_hsv: [28, 185, 225]
-    nominal_radius_m: 0.026
+    # 7 cm square represented by its enclosing-circle radius for 2-D matching.
+    nominal_radius_m: 0.049497
     nominal_thickness_m: 0.003
     staging_zone_center_xy: [0.54, 0.05]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -60,7 +61,7 @@ candidate_objects:
     grasp_complete_label: bread_top_grasp
     grasp_family: top_down_circular
     expected_hsv: [14, 70, 215]
-    nominal_radius_m: 0.030
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.012
     staging_zone_center_xy: [0.74, 0.18]
     staging_zone_half_extents_xy: [0.05, 0.05]
@@ -71,7 +72,7 @@ candidate_objects:
     grasp_complete_label: lettuce_grasp
     grasp_family: top_down_circular
     expected_hsv: [62, 145, 180]
-    nominal_radius_m: 0.026
+    nominal_radius_m: 0.035
     nominal_thickness_m: 0.003
     staging_zone_center_xy: [0.44, 0.05]
     staging_zone_half_extents_xy: [0.05, 0.05]

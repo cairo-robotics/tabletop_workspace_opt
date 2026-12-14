@@ -1,0 +1,24 @@
+{
+  "layout_id": "minimal_three_goal",
+  "start_pose": [0.40, -0.28, 0.42],
+  "objects": [
+    {
+      "id": "left",
+      "name": "left_object",
+      "pose": [0.56, 0.18, 0.04],
+      "pregrasp_pose": [0.56, 0.18, 0.20]
+    },
+    {
+      "id": "center",
+      "name": "center_object",
+      "pose": [0.66, 0.00, 0.04],
+      "pregrasp_pose": [0.66, 0.00, 0.20]
+    },
+    {
+      "id": "right",
+      "name": "right_object",
+      "pose": [0.58, -0.18, 0.04],
+      "pregrasp_pose": [0.58, -0.18, 0.20]
+    }
+  ]
+}

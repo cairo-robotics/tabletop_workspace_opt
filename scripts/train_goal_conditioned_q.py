@@ -93,9 +93,19 @@ def main():
     parser.add_argument("--gamma", type=float, default=0.98)
     parser.add_argument("--target-update", type=int, default=250)
     parser.add_argument("--validation-fraction", type=float, default=0.20)
+    parser.add_argument("--eval-interval", type=int, default=1000)
+    parser.add_argument("--early-stopping-patience", type=int, default=8)
+    parser.add_argument("--early-stopping-min-delta", type=float, default=1e-4)
+    parser.add_argument("--min-training-steps", type=int, default=5000)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--device", default="auto")
     args = parser.parse_args()
+    if args.steps <= 0 or args.batch_size <= 0:
+        parser.error("--steps and --batch-size must be positive")
+    if args.eval_interval <= 0 or args.min_training_steps < 0:
+        parser.error("--eval-interval must be positive and --min-training-steps non-negative")
+    if args.early_stopping_patience < 0:
+        parser.error("--early-stopping-patience must be non-negative")
 
     sys.path.insert(0, str(_package_root() / "src"))
     from learned_q.model import GoalConditionedQNetwork, candidate_actions
@@ -137,6 +147,13 @@ def main():
     target_model.eval()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     losses = []
+    validation_history = []
+    best_validation_loss = float("inf")
+    best_step = 0
+    best_model_state = None
+    best_target_state = None
+    checks_without_improvement = 0
+    trained_steps = 0
 
     for step in range(1, args.steps + 1):
         indices = rng.choice(train_indices, size=args.batch_size, replace=True)
@@ -180,6 +197,61 @@ def main():
         losses.append(float(loss.item()))
         if step % args.target_update == 0:
             target_model.load_state_dict(model.state_dict())
+        trained_steps = step
+
+        if step % args.eval_interval == 0 or step == args.steps:
+            validation_snapshot = _evaluate(
+                model,
+                target_model,
+                arrays,
+                validation_indices,
+                (state_mean, state_std),
+                metadata,
+                device,
+                args.gamma,
+            )
+            validation_loss = validation_snapshot["bellman_huber_loss"]
+            validation_history.append(
+                {
+                    "step": step,
+                    "bellman_huber_loss": validation_loss,
+                    "direct_goal_action_rate": validation_snapshot[
+                        "direct_goal_action_rate"
+                    ],
+                }
+            )
+            if (
+                validation_loss
+                < best_validation_loss - args.early_stopping_min_delta
+            ):
+                best_validation_loss = validation_loss
+                best_step = step
+                best_model_state = {
+                    name: value.detach().cpu().clone()
+                    for name, value in model.state_dict().items()
+                }
+                best_target_state = {
+                    name: value.detach().cpu().clone()
+                    for name, value in target_model.state_dict().items()
+                }
+                checks_without_improvement = 0
+            else:
+                checks_without_improvement += 1
+            model.train()
+            if (
+                args.early_stopping_patience > 0
+                and step >= args.min_training_steps
+                and checks_without_improvement
+                >= args.early_stopping_patience
+            ):
+                break
+
+    if best_model_state is None:
+        raise RuntimeError("training completed without a validation checkpoint")
+    model.load_state_dict(best_model_state)
+    target_model.load_state_dict(best_target_state)
+    model.to(device)
+    target_model.to(device)
 
     train_metrics = _evaluate(
         model, target_model, arrays, train_indices, (state_mean, state_std), metadata, device, args.gamma
@@ -200,6 +272,8 @@ def main():
         "max_action_m": max_action,
         "state_schema": metadata["state_schema"],
         "dataset_metadata": metadata,
+        "training_step": best_step,
+        "best_validation_bellman_huber_loss": best_validation_loss,
     }
     torch.save(checkpoint, output)
     metrics = {
@@ -207,10 +281,22 @@ def main():
         "input": str(Path(args.input).expanduser().resolve()),
         "output": str(output),
         "device": str(device),
-        "steps": args.steps,
+        "steps": trained_steps,
+        "requested_steps": args.steps,
+        "trained_steps": trained_steps,
+        "best_step": best_step,
         "batch_size": args.batch_size,
         "gamma": args.gamma,
-        "loss_tail_mean": float(np.mean(losses[-min(100, len(losses)) :])),
+        "eval_interval": args.eval_interval,
+        "early_stopping_patience": args.early_stopping_patience,
+        "early_stopping_min_delta": args.early_stopping_min_delta,
+        "loss_tail_mean": float(
+            np.mean(losses[-min(100, len(losses)) :])
+        ),
+        "loss_tail_mean_at_stop": float(
+            np.mean(losses[-min(100, len(losses)) :])
+        ),
+        "validation_history": validation_history,
         "train": train_metrics,
         "validation": validation_metrics,
         "train_episodes": int(len(episodes) - validation_count),

@@ -54,11 +54,19 @@ class GoalConditionedQNetwork(nn.Module):
         return self.network(torch.cat((state, action), dim=-1)).squeeze(-1)
 
 
-def candidate_actions(states, schema, max_action_m, direction_count=8):
+def candidate_actions(
+    states,
+    schema,
+    max_action_m,
+    direction_count=8,
+    include_zero=True,
+):
     """Build the finite QMDP-style action set for a batch of raw states."""
     states = np.asarray(states, dtype=np.float32)
     batch_size = states.shape[0]
-    actions = [np.zeros((batch_size, 3), dtype=np.float32)]
+    actions = []
+    if include_zero:
+        actions.append(np.zeros((batch_size, 3), dtype=np.float32))
     for index in range(int(direction_count)):
         angle = 2.0 * np.pi * float(index) / float(direction_count)
         action = np.zeros((batch_size, 3), dtype=np.float32)

@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "task": "sequential breakfast selection",
+  "layout_count": 100,
+  "repetitions": 3,
+  "correlations": [
+    {
+      "descriptor": "J_obs",
+      "policy": "bayesian",
+      "metric": "intent_correct",
+      "rho": 0.6821344557307489,
+      "pvalue": 5.541092814097028e-15,
+      "n": 100
+    },
+    {
+      "descriptor": "J_obs",
+      "policy": "bayesian",
+      "metric": "fcc",
+      "rho": -0.7353495349534952,
+      "pvalue": 2.9924849767655496e-18,
+      "n": 100
+    },
+    {
+      "descriptor": "J_obs",
+      "policy": "bayesian",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.8268826882688268,
+      "pvalue": 3.0781900902293355e-26,
+      "n": 100
+    },
+    {
+      "descriptor": "J_obs",
+      "policy": "pomdp",
+      "metric": "intent_correct",
+      "rho": 0.7500936625319252,
+      "pvalue": 2.6784225290400313e-19,
+      "n": 100
+    },
+    {
+      "descriptor": "J_obs",
+      "policy": "pomdp",
+      "metric": "fcc",
+      "rho": -0.782070207020702,
+      "pvalue": 7.622311342071005e-22,
+      "n": 100
+    },
+    {
+      "descriptor": "J_obs",
+      "policy": "pomdp",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.8526132613261326,
+      "pvalue": 2.2323701249931476e-29,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "bayesian",
+      "metric": "intent_correct",
+      "rho": 0.7884274673624689,
+      "pvalue": 2.1108249388022496e-22,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "bayesian",
+      "metric": "fcc",
+      "rho": -0.8906450645064505,
+      "pvalue": 2.5784633743569925e-35,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "bayesian",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.7678367836783677,
+      "pvalue": 1.1628401170581537e-20,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "pomdp",
+      "metric": "intent_correct",
+      "rho": 0.8042420945311582,
+      "pvalue": 7.082450979791699e-24,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "pomdp",
+      "metric": "fcc",
+      "rho": -0.8960816081608161,
+      "pvalue": 2.4251292576591075e-36,
+      "n": 100
+    },
+    {
+      "descriptor": "J_task",
+      "policy": "pomdp",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.7473387338733872,
+      "pvalue": 4.257998088061981e-19,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "bayesian",
+      "metric": "intent_correct",
+      "rho": 0.657377419837104,
+      "pvalue": 1.09522343111764e-13,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "bayesian",
+      "metric": "fcc",
+      "rho": -0.6168496849684968,
+      "pvalue": 8.281965104045947e-12,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "bayesian",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.553123312331233,
+      "pvalue": 2.4061786655194407e-09,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "pomdp",
+      "metric": "intent_correct",
+      "rho": 0.5977655261355473,
+      "pvalue": 5.162005728115251e-11,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "pomdp",
+      "metric": "fcc",
+      "rho": -0.5916831683168315,
+      "pvalue": 9.020816231156283e-11,
+      "n": 100
+    },
+    {
+      "descriptor": "J_sep",
+      "policy": "pomdp",
+      "metric": "wrong_confident_fraction",
+      "rho": -0.5365016501650164,
+      "pvalue": 8.749157980077226e-09,
+      "n": 100
+    }
+  ]
+}

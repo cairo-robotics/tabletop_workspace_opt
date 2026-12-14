@@ -125,9 +125,19 @@ def noisy_user_action(state, goal, rng, args):
     return np.array([math.cos(theta), math.sin(theta)], dtype=np.float64) * args.action_step_m
 
 
+def sample_start(rng, args):
+    center = np.array([args.start_x, args.start_y], dtype=np.float64)
+    if args.start_region_radius_m <= 0.0:
+        return center
+    radius = float(args.start_region_radius_m) * math.sqrt(float(rng.uniform()))
+    theta = float(rng.uniform(0.0, 2.0 * math.pi))
+    return center + radius * np.array([math.cos(theta), math.sin(theta)])
+
+
 def simulate_rollout(true_index, positions, radii, rng, args):
     count = len(positions)
-    state = np.array([args.start_x, args.start_y], dtype=np.float64)
+    initial_state = sample_start(rng, args)
+    state = initial_state.copy()
     belief = np.ones(count, dtype=np.float64) / float(count)
     previous_top = None
     first_correct_step = None
@@ -145,6 +155,13 @@ def simulate_rollout(true_index, positions, radii, rng, args):
     for step_index in range(max_steps):
         if goal_cost(state, positions[true_index], radii[true_index]) <= args.goal_tolerance_m:
             break
+
+        # The online node holds both belief and assistance when the joystick is
+        # idle. Model that wall-clock delay instead of assuming fresh evidence
+        # at every update.
+        if rng.uniform() < args.user_input_pause_probability:
+            trajectory.append(state.copy())
+            continue
 
         human_action = noisy_user_action(state, positions[true_index], rng, args)
         likelihoods = np.asarray(
@@ -202,7 +219,7 @@ def simulate_rollout(true_index, positions, radii, rng, args):
                 crossed.add(other_index)
 
     steps = len(trajectory) - 1
-    direct = goal_cost(np.array([args.start_x, args.start_y]), positions[true_index], radii[true_index])
+    direct = goal_cost(initial_state, positions[true_index], radii[true_index])
     reached = goal_cost(state, positions[true_index], radii[true_index]) <= args.goal_tolerance_m
     first_correct_steps = first_correct_step if first_correct_step is not None else max_steps
     return {
@@ -226,6 +243,7 @@ def simulate_rollout(true_index, positions, radii, rng, args):
         "final_true_goal_probability": float(belief[true_index]),
         "final_top_index": int(np.argmax(belief)),
         "trajectory_xy": [[float(x), float(y)] for x, y in trajectory],
+        "start_xy": [float(initial_state[0]), float(initial_state[1])],
     }
 
 
@@ -337,6 +355,8 @@ def parse_args():
     parser.add_argument("--layout-key", default="optimized_positions", choices=["initial_positions", "optimized_positions"])
     parser.add_argument("--start-x", type=float, default=0.40)
     parser.add_argument("--start-y", type=float, default=-0.30)
+    parser.add_argument("--start-region-radius-m", type=float, default=0.0)
+    parser.add_argument("--uniform-object-radius-m", type=float, default=0.0)
     parser.add_argument("--rollouts", type=int, default=20)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--execution-policy", choices=["qmdp", "human"], default="qmdp")
@@ -347,6 +367,15 @@ def parse_args():
     parser.add_argument("--goal-tolerance-m", type=float, default=0.005)
     parser.add_argument("--crossing-clearance-m", type=float, default=0.015)
     parser.add_argument("--user-direction-noise-rad", type=float, default=0.15)
+    parser.add_argument(
+        "--user-input-pause-probability", type=float, default=0.0,
+        help="Probability that an evidence interval contains no user input or belief update.")
+    parser.add_argument(
+        "--layout-position-sigma-m", type=float, default=0.0,
+        help="Independent per-object placement error sampled once per rollout.")
+    parser.add_argument(
+        "--layout-position-max-m", type=float, default=0.0,
+        help="Maximum radial placement error per object; <=0 disables clipping.")
     parser.add_argument("--rationality", type=float, default=28.0)
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--lapse-probability", type=float, default=0.05)
@@ -373,11 +402,29 @@ def parse_args():
 def main():
     args = parse_args()
     candidates, positions, radii = load_layout(args)
+    if args.uniform_object_radius_m > 0.0:
+        radii = np.full(len(candidates), float(args.uniform_object_radius_m), dtype=np.float64)
     rng = np.random.default_rng(args.seed)
     per_goal_rollouts = defaultdict(list)
     for true_index, candidate in enumerate(candidates):
         for _ in range(args.rollouts):
-            result = simulate_rollout(true_index, positions, radii, rng, args)
+            rollout_positions = positions.copy()
+            if args.layout_position_sigma_m > 0.0:
+                perturbation = rng.normal(
+                    0.0,
+                    args.layout_position_sigma_m,
+                    size=rollout_positions.shape,
+                )
+                if args.layout_position_max_m > 0.0:
+                    norms = np.linalg.norm(perturbation, axis=1, keepdims=True)
+                    scales = np.minimum(
+                        1.0,
+                        args.layout_position_max_m / np.maximum(norms, 1e-12),
+                    )
+                    perturbation *= scales
+                rollout_positions += perturbation
+            result = simulate_rollout(
+                true_index, rollout_positions, radii, rng, args)
             result["final_matches_true_goal"] = result["final_top_index"] == true_index
             per_goal_rollouts[candidate.candidate_id].append(result)
 
